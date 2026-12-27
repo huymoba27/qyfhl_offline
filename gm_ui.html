@@ -85,7 +85,15 @@
         <button style="background:#dc2626" onclick="resetClean()">🧹 Reset Acc Sạch</button>
       </div>
       <div class="row">
-        <span style="color:var(--mut);font-size:12px">Tốc độ PK:</span>
+        <span style="color:var(--mut);font-size:12px">Đội Địch:</span>
+        <select id="selEnemyPreset" onchange="setEnemyPreset()">
+          <option value="mirror">Đội Tập (Cùng Cấp Đội Ta)</option>
+          <option value="nhat_uy_vu">Nhật Uy Vũ (Top 1 · LV 453)</option>
+          <option value="shogun">Shogun (Top 2 · LV 448)</option>
+          <option value="the_endline">The Endline (Top 3 · LV 446)</option>
+          <option value="im_zkaytz">IM zKayTz (Top 4 · LV 431)</option>
+        </select>
+        <span style="color:var(--mut);font-size:12px;margin-left:6px">Tốc độ PK:</span>
         <button onclick="setSpeed(1)" style="padding:4px 9px">x1</button>
         <button onclick="setSpeed(2)" style="padding:4px 9px">x2</button>
         <button onclick="setSpeed(3)" style="padding:4px 9px">x3</button>
@@ -291,6 +299,12 @@ async function resetClean() {
 async function setSpeed(spd) {
   const res = await api('/api/battle/speed', { speed: spd });
   toast(res.ok ? ('Đã set tốc độ PK: x' + spd) : ('Lỗi: ' + res.error));
+}
+
+async function setEnemyPreset() {
+  const key = document.getElementById('selEnemyPreset').value;
+  const res = await api('/api/enemy/preset', { preset: key });
+  if (res.ok) toast('Đã đổi đội địch: ' + (res.enemy_preset?.name || key));
 }
 
 function updateFreeCostBtn() {

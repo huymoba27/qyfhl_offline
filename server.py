@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from battle_engine import BattleEngine
+from battle_engine import BattleEngine, ENEMY_PRESETS
 from config_loader import GameConfig
 from proto_codec import ProtoSchema
 from save_manager import SaveManager
@@ -1963,7 +1963,17 @@ def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
                     fc = router.save.set_free_cost(bool(body["free_cost"]))
                     self._send_json({"ok": True, "free_cost": fc})
                     return
-                self._send_json({"ok": True, "settings": router.save.data.get("settings", {"free_cost": True})})
+                self._send_json({"ok": True, "settings": router.save.data.get("settings", {"free_cost": False})})
+                return
+            if path == "/api/enemy/preset":
+                key = str(body.get("preset", "mirror"))
+                if key not in ENEMY_PRESETS:
+                    self._send_json({"ok": False, "error": f"Unknown preset {key}", "presets": list(ENEMY_PRESETS.keys())}, 400)
+                    return
+                import copy as _cp
+                router.save.data["enemy_preset"] = _cp.deepcopy(ENEMY_PRESETS[key])
+                router.save.save()
+                self._send_json({"ok": True, "preset": key, "enemy_preset": router.save.data["enemy_preset"]})
                 return
             if path == "/api/reset_clean":
                 bpath = router.save.reset_clean_test_save()
