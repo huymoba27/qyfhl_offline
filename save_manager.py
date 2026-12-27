@@ -528,6 +528,12 @@ class SaveManager:
     def build_login_resp(self, func_open_ids: list[int] | None = None) -> dict[str, Any]:
         p = copy.deepcopy(self.data["profile"])
         p["server_time"] = int(time.time())
+        # Mark all Newerguide_Newerguide (1..300) & Specialguide completed so tutorial never replays on reload
+        done_guides = set(range(1, 305))
+        done_guides.update(int(x) for x in (p.get("guide") or []) if str(x).isdigit())
+        p["guide"] = sorted(done_guides)
+        if not p.get("guide_string"):
+            p["guide_string"] = ",".join(str(i) for i in range(1, 30))
         if func_open_ids:
             p["guide_func_open"] = list(func_open_ids)
         return p

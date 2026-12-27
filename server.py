@@ -227,6 +227,30 @@ class OfflineGameRouter:
 
         if pid == 1:  # LoginReq -> LoginResp (2) with all FunctionOpen IDs marked seen (no popup spam!)
             replies.append((2, self.save.build_login_resp(sorted(self.cfg.function_open.keys()))))
+        elif pid == 70:  # GuideChangeReq -> GuideChangeResp (71)
+            g = [int(x) for x in (req.get("guide") or [])]
+            prof = self.save.data.setdefault("profile", {})
+            cur = set(int(x) for x in (prof.get("guide") or []))
+            cur.update(g)
+            prof["guide"] = sorted(cur)
+            self.save.save()
+            replies.append((71, {"guide": prof["guide"]}))
+        elif pid == 80:  # StoryInfoReq -> StoryInfoResp (81)
+            replies.append((81, {"story_info": []}))
+        elif pid == 82:  # StoryUpdateReq -> StoryUpdateResp (83)
+            replies.append((83, {
+                "func_type": int(req.get("func_type", 0)),
+                "story_no": int(req.get("story_no", 0)),
+                "finish": True,
+            }))
+        elif pid == 86:  # GuideStringChangeReq -> GuideStringChangeResp (87)
+            gs = str(req.get("guide_string") or "")
+            self.save.data.setdefault("profile", {})["guide_string"] = gs
+            self.save.save()
+            replies.append((87, {"guide_string": gs}))
+        elif pid == 88:  # GuideFuncOpenReq -> GuideFuncOpenResp (89)
+            ft = [int(x) for x in (req.get("func_type") or [])]
+            replies.append((89, {"func_type": ft}))
         elif pid == 112:  # HeartBeatReq -> HeartBeatResp (113)
             replies.append((113, {"time": int(time.time() * 1000)}))
         elif pid == 13841:  # GetStationDataReq -> GetStationDataResp (13842)
@@ -326,6 +350,7 @@ class OfflineGameRouter:
                 nxt = int(hrow.get("next_id") or 0)
                 if nxt > 0:
                     h["no"] = nxt
+                    h["star_stage"] = []
                     upd.append(h)
                     shid = int(h.get("soul_hero_id", 0) or 0)
                     if shid > 0:
@@ -344,20 +369,52 @@ class OfflineGameRouter:
                 replies.append((514, self.save.build_all_props_resp()))
                 replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
                 replies.append((1559, self.save.build_lineup_resp()))
-        elif pid == 292:  # HeroUpStarStageReq (id, stage) -> HeroUpStarStageResp (293)
+        elif pid == 292:  # HeroUpStarStageReq (id, stage, first_pos, second_pos) -> HeroUpStarStageResp (293)
             hid = int(req.get("id", 0))
             st_val = int(req.get("stage", 1))
             h = self.save.get_hero(hid)
             old_no = int(h["no"]) if h else 0
             old_st = list(h.get("star_stage", [])) if h else []
+            upd: list[dict[str, Any]] = []
+            del_ids: list[int] = []
+            food_uids: list[int] = []
+            for pos_key in ("first_pos", "second_pos"):
+                cdata = req.get(pos_key) or {}
+                for u in (cdata.get("id_list") or []):
+                    if int(u) != hid:
+                        food_uids.append(int(u))
+                for cno in (cdata.get("consumes") or []):
+                    self.save.add_prop(27, int(cno), -1)
+            if food_uids:
+                del_ids = self.save.remove_heroes(food_uids)
             if h:
                 if st_val not in h.setdefault("star_stage", []):
                     h["star_stage"].append(st_val)
+                # All 4 star_stage orbs filled -> advance hero to next_id & reset star_stage
+                if len(set(int(x) for x in h["star_stage"])) >= 4:
+                    hrow = self.cfg.heroes.get(old_no) or {}
+                    nxt = int(hrow.get("next_id") or 0)
+                    if nxt > 0:
+                        h["no"] = nxt
+                        h["star_stage"] = []
+                        shid = int(h.get("soul_hero_id", 0) or 0)
+                        if shid > 0:
+                            hs = self.save.get_hero(shid)
+                            if hs:
+                                cand_no = (int(hs["no"]) // 100) * 100 + (nxt % 100)
+                                if cand_no in self.cfg.heroes:
+                                    hs["no"] = cand_no
+                                upd.append(hs)
+                upd.insert(0, h)
                 self.save.save()
             replies.append((293, {"id": hid, "old_hero_no": old_no, "old_stage": old_st}))
-            if h:
-                replies.append((277, {"hero_list": [h]}))
+            if del_ids:
+                replies.append((305, {"ids": del_ids}))
+            if upd:
+                replies.append((277, {"hero_list": upd}))
+                replies.append((514, self.save.build_all_props_resp()))
                 replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
         elif pid == 273:  # HeroLockReq -> HeroLockResp (274)
             hid = int(req.get("id", 0) or req.get("hero_id", 0))
             h = self.save.get_hero(hid)
