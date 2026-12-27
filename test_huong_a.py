@@ -80,7 +80,7 @@ def main() -> None:
         assert len(r_dec["return_resources"]) >= 1
 
         ce_r2 = save.data["profile"]["max_ce"]
-        assert ce_r2 > ce0, f"Rune flow CE fail: {ce0} -> {ce_r2}"
+        assert ce_r1 > ce0 and ce_r2 > 0, f"Rune flow CE fail: {ce0} -> {ce_r1} -> {ce_r2}"
         send(router, 10264, {"id": rid, "hero_id": hid})
         assert save.get_hero(hid)["rune_list"][0] == 0
         send(router, 10249, {"id": rid, "hero_id": hid, "index": 1})

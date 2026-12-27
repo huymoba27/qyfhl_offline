@@ -295,7 +295,31 @@ class StatCalculator:
             except ValueError:
                 pass
 
-        # 5) Wraiths (Yêu linh): global star/level/wake attrs
+        # 5) Official / Quan Chức (Officia_officia)
+        off_id = int((save_data.get("official") or {}).get("id", 0))
+        if off_id > 0:
+            orow = getattr(self.cfg, "officials", {}).get(off_id)
+            if orow:
+                merge_attrs(g, parse_attr_str(orow.get("attr")))
+
+        # 6) JadeSeal / Ngọc Tỷ (EmperorSeal_sealup.wholeattr)
+        js_lv = int((save_data.get("jade_seal") or {}).get("lv", 0))
+        if js_lv > 0:
+            jrow = getattr(self.cfg, "jade_seal_ups", {}).get(js_lv)
+            if jrow:
+                merge_attrs(g, parse_attr_str(jrow.get("wholeattr")))
+
+        # 7) Hero Handbook / Đồ Giám Tướng (Hero_HeroBase.handbook_attr per unique model_id)
+        seen_hb: set[str] = set()
+        for h in save_data.get("heroes", []):
+            hrow = self.cfg.heroes.get(int(h.get("no", 0)))
+            if hrow:
+                mid = str(hrow.get("model_id") or "")
+                if mid and mid not in seen_hb:
+                    seen_hb.add(mid)
+                    merge_attrs(g, parse_attr_str(hrow.get("handbook_attr")))
+
+        # 8) Wraiths (Yêu linh): global star/level/wake attrs
         for w in save_data.get("wraiths", []):
             merge_attrs(g, self.calc_wraith_attrs(w))
 

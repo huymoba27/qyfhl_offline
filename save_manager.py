@@ -418,6 +418,11 @@ class SaveManager:
             (32, 400003, 20),     # Cường Công Sơ
             (32, 410001, 20),     # Vật Liên Trung
             (32, 420001, 20),     # Vật Liên Cao
+            # Ngọc Tỷ (EmperorSeal) & Thức Tỉnh Tướng (HeroAwakening)
+            (1, 110241, 999999),  # Nguyên liệu nâng cấp Ngọc Tỷ
+            (2, 110242, 9999),    # Đá đột phá Ngọc Tỷ
+            (2, 110033, 99999),   # Đá Thức Tỉnh Tướng
+            (2, 110013, 999),     # Đá Reset Thức Tỉnh Tướng
         ]
         for pt, no, amt in pack:
             self.add_prop(pt, no, amt)
@@ -597,6 +602,36 @@ class SaveManager:
 
     def build_seal_query_resp(self) -> dict[str, Any]:
         return {"seal_list": copy.deepcopy(self.data.get("seals", []))}
+
+    def build_official_resp(self) -> dict[str, Any]:
+        off = self.data.get("official") or {"id": 1, "received_ids": []}
+        return {"id": int(off.get("id", 1)), "received_ids": list(off.get("received_ids", []))}
+
+    def build_jade_seal_info_resp(self) -> dict[str, Any]:
+        js = self.data.get("jade_seal") or {"lv": 0, "wear_list": [], "talent_tree_infos": [], "total_cost_point": 0, "remain_pint": 0}
+        return {
+            "lv": int(js.get("lv", 0)),
+            "wear_list": list(js.get("wear_list", [])),
+            "talent_tree_infos": list(js.get("talent_tree_infos", [])),
+            "total_cost_point": int(js.get("total_cost_point", 0)),
+            "remain_pint": int(js.get("remain_pint", 0)),
+        }
+
+    def build_hero_book_resp(self, cfg: Any = None) -> dict[str, Any]:
+        claimed = set(int(x) for x in (self.data.get("hero_book_claimed") or []))
+        by_mid: dict[int, int] = {}
+        for h in self.data.get("heroes", []):
+            hno = int(h.get("no", 0))
+            mid = (hno // 100) * 100
+            if cfg and hno in cfg.heroes and str(cfg.heroes[hno].get("model_id", "")).isdigit():
+                mid = int(cfg.heroes[hno]["model_id"])
+            if mid not in by_mid or hno > by_mid[mid]:
+                by_mid[mid] = hno
+        blist = [
+            {"hero_no": hno, "model_id": mid, "is_get_award": 1 if (mid in claimed or hno in claimed) else 0}
+            for mid, hno in sorted(by_mid.items())
+        ]
+        return {"hero_book_list": blist}
 
     def build_warpath_query_resp(self) -> dict[str, Any]:
         wmap = {}

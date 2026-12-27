@@ -104,6 +104,10 @@ class GameConfig:
         self.warpath_upgrades: dict[int, dict[str, str]] = {}
         self.warpath_suits: dict[int, dict[str, str]] = {}
         self.warpath_pieces: dict[int, dict[str, str]] = {}
+        self.officials: dict[int, dict[str, str]] = {}
+        self.jade_seal_ups: dict[int, dict[str, str]] = {}
+        self.antiques: dict[int, dict[str, str]] = {}
+        self.antique_suits: dict[int, dict[str, str]] = {}
         self.hero_upgrades: dict[int, dict[str, str]] = {}
         self.hero_progression: dict[int, dict[str, str]] = {}
         self.hero_stages: dict[int, dict[str, str]] = {}
@@ -173,6 +177,10 @@ class GameConfig:
             ("Warpath_WarpathUpgrade", "level", "warpath_upgrades"),
             ("Warpath_WarpathSuit", "id", "warpath_suits"),
             ("Item_WarpathPieces", "id", "warpath_pieces"),
+            ("Officia_officia", "id", "officials"),
+            ("EmperorSeal_sealup", "level", "jade_seal_ups"),
+            ("Antique_Antique", "id", "antiques"),
+            ("Antique_Suit", "suit_id", "antique_suits"),
             ("Item_Gift", "id", "item_gifts"),
             ("General_FunctionOpen", "id", "function_open"),
             ("Attribute_Attribute", "id", "attributes"),

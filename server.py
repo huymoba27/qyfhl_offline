@@ -1633,12 +1633,107 @@ class OfflineGameRouter:
             h = self.save.get_hero(hid)
             new_lv = 6
             if h:
-                new_lv = min(6, int(h.get("soul_skill_lv", 0)) + 1)
+                new_lv = min(10, int(h.get("soul_skill_lv", 0)) + 1)
                 h["soul_skill_lv"] = new_lv
                 self.save.save()
             replies.append((319, {"soul_hero_id": hid, "soul_skill_lv": new_lv}))
             if h:
                 replies.append((277, {"hero_list": [h]}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 1036:  # HeroLifeStarUpReq (hero_id, consume_data, lv) -> HeroLifeStarUpResp (1037) (Thức Tỉnh Tướng)
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            new_lv = 1
+            cost_changed = False
+            if h:
+                cur_lv = int(h.get("life_star_lvl", 0))
+                req_lv = int(req.get("lv", 0))
+                new_lv = req_lv if req_lv > cur_lv else (cur_lv + 1)
+                hrow = self.cfg.heroes.get(int(h["no"])) or {}
+                prof = str(hrow.get("profession") or "1")
+                arow = next((r for r in self.cfg.hero_awakenings.values() if str(r.get("profession")) == prof and int(r.get("awakening_level") or 0) == new_lv), None)
+                if arow and self.save.consume_csv_cost(arow.get("consume")):
+                    cost_changed = True
+                h["life_star_lvl"] = new_lv
+                self.save.save()
+            replies.append((1037, {"hero_id": hid, "return_resource": [], "lv": new_lv}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 1038:  # HeroLifeStarResetReq (hero_id) -> HeroLifeStarResetResp (1039)
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            if h:
+                h["life_star_lvl"] = 0
+                self.save.save()
+            replies.append((1039, {"hero_id": hid, "return_resource": []}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 8449:  # BookQueryReq -> BookQueryResp (8450) (Đồ Giám Tướng)
+            replies.append((8450, self.save.build_hero_book_resp(self.cfg)))
+        elif pid == 8451:  # HeroBookAwardReq (hero_no) -> HeroBookAwardResp (8452)
+            hno = int(req.get("hero_no", 0))
+            mid = (hno // 100) * 100
+            if hno in self.cfg.heroes and str(self.cfg.heroes[hno].get("model_id", "")).isdigit():
+                mid = int(self.cfg.heroes[hno]["model_id"])
+            claimed = self.save.data.setdefault("hero_book_claimed", [])
+            awards = []
+            if mid not in claimed:
+                claimed.append(mid)
+                self.save.add_prop(1, 100002, 100)
+                awards.append({"type": 1, "no": 100002, "num": 100})
+                self.save.save()
+            replies.append((8452, {"hero_book": {"hero_no": hno, "model_id": mid, "is_get_award": 1}, "awards": awards}))
+            if awards:
+                replies.append((514, self.save.build_all_props_resp()))
+        elif pid == 22785:  # GetOfficialDataReq -> GetOfficialDataResp (22786) (Quan Chức)
+            replies.append((22786, self.save.build_official_resp()))
+        elif pid == 22787:  # UpOfficialLvReq -> UpOfficialLvResp (22788)
+            off = self.save.data.setdefault("official", {"id": 1, "received_ids": []})
+            cur_id = int(off.get("id", 1))
+            if (cur_id + 1) in self.cfg.officials:
+                off["id"] = cur_id + 1
+                self.save.save()
+            replies.append((22788, {"id": int(off["id"])}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 22789:  # GetOfficialRewardReq (id) -> GetOfficialRewardResp (22790)
+            oid = int(req.get("id", 0))
+            off = self.save.data.setdefault("official", {"id": 1, "received_ids": []})
+            rec = off.setdefault("received_ids", [])
+            granted = []
+            if oid > 0 and oid not in rec:
+                rec.append(oid)
+                orow = self.cfg.officials.get(oid) or {}
+                granted = self._grant_csv_items(orow.get("reward"))
+                self.save.save()
+            replies.append((22790, {"id": oid}))
+            if granted:
+                replies.append((514, self.save.build_all_props_resp()))
+        elif pid == 39169:  # JadeSealInfoReq -> JadeSealInfoResp (39170) (Ngọc Tỷ)
+            replies.append((39170, self.save.build_jade_seal_info_resp()))
+        elif pid == 39171:  # JadeSealUpgradeReq -> JadeSealUpgradeResp (39172)
+            js = self.save.data.setdefault("jade_seal", {"lv": 0, "wear_list": [], "talent_tree_infos": [], "total_cost_point": 0, "remain_pint": 0})
+            cur_lv = int(js.get("lv", 0))
+            cost_changed = False
+            jrow = self.cfg.jade_seal_ups.get(cur_lv) or {}
+            if self.save.consume_csv_cost(jrow.get("cost")):
+                cost_changed = True
+            if (cur_lv + 1) in self.cfg.jade_seal_ups:
+                js["lv"] = cur_lv + 1
+                js["remain_pint"] = int(js.get("remain_pint", 0)) + 1
+                self.save.save()
+            replies.append((39172, {"lv": int(js["lv"]), "talent_tree_infos": js.get("talent_tree_infos", []), "remain_pint": int(js.get("remain_pint", 0))}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
         elif mname in ("FightTestReq", "FightSimulatorReq"):
             br = self.engine.simulate(self.save.data)
             br.pop("_summary", None)
@@ -1905,6 +2000,8 @@ def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
                         (26884, router.save.build_treasure_info_resp()),
                         (26904, router.save.build_treasure_trammel_resp()),
                         (29200, router.save.build_warpath_query_resp()),
+                        (22786, router.save.build_official_resp()),
+                        (39170, router.save.build_jade_seal_info_resp()),
                     ]:
                         raw = router.schema.encode_packet(pid, pl, code=0)
                         b64 = base64.b64encode(raw).decode("ascii")
