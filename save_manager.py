@@ -414,11 +414,11 @@ class SaveManager:
         ]
         for pt, no, amt in pack:
             self.add_prop(pt, no, amt)
-        # Seed 2 starter VN Runes & 2 starter VN Warpaths if empty so user can equip & test immediately
+        # Seed 2 starter VN Runes (authentic Mã Não Hổ Phù 10005: attrGrp 107:108, skillGrp 3:2) & 2 starter VN Warpaths if empty
         if not self.data.get("runes"):
             self.data["runes"] = [
-                {"id": self.alloc_uid(), "no": 10005, "attr_nos": [1, 2], "skill_nos": [1], "status": 0, "recast_attr_nos": [], "recast_skill_nos": [], "lock_attr": [], "lock_skill": []},
-                {"id": self.alloc_uid(), "no": 10005, "attr_nos": [1, 2], "skill_nos": [1], "status": 0, "recast_attr_nos": [], "recast_skill_nos": [], "lock_attr": [], "lock_skill": []},
+                {"id": self.alloc_uid(), "no": 10005, "attr_nos": [39, 44], "skill_nos": [51, 26], "status": 0, "recast_attr_nos": [], "recast_skill_nos": [], "lock_attr": [], "lock_skill": []},
+                {"id": self.alloc_uid(), "no": 10005, "attr_nos": [41, 45], "skill_nos": [54, 29], "status": 0, "recast_attr_nos": [], "recast_skill_nos": [], "lock_attr": [], "lock_skill": []},
             ]
         if not self.data.get("warpaths"):
             self.data["warpaths"] = [

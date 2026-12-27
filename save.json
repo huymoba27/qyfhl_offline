@@ -10,19 +10,19 @@
     "legion_id": 0,
     "open_days": 365,
     "skin_no": 290001,
-    "max_ce": 1223513,
+    "max_ce": 1453042,
     "main_server_no": 1,
     "area_code": 1,
     "unlock_six_hero": true,
     "create_role_time": 1795760213,
     "last_logout_time": 1798352153
   },
-  "next_uid": 20150,
+  "next_uid": 20151,
   "props": [
     {
       "type": 1,
       "no": 100001,
-      "num": 984122563
+      "num": 979922563
     },
     {
       "type": 1,
@@ -227,7 +227,7 @@
     {
       "type": 2,
       "no": 200315,
-      "num": 199998
+      "num": 199648
     },
     {
       "type": 52,
@@ -332,12 +332,12 @@
     {
       "type": 10,
       "no": 500000,
-      "num": 749
+      "num": 649
     },
     {
       "type": 10,
       "no": 501000,
-      "num": 999
+      "num": 249
     },
     {
       "type": 19,
@@ -362,7 +362,7 @@
         19001702,
         19001703
       ],
-      "god_weapon_lv": 2,
+      "god_weapon_lv": 9,
       "star_stage": [],
       "skin_no": 0,
       "wraiths_list": [
@@ -371,7 +371,7 @@
       "soul_skill_lv": 0,
       "life_star_lvl": 0,
       "hyperlink_lv": 0,
-      "soul_hero_id": 0,
+      "soul_hero_id": 20141,
       "tips_no_list": [
         0,
         513505,
@@ -386,7 +386,7 @@
         20146,
         0
       ],
-      "treasure_id": 20150,
+      "treasure_id": 20151,
       "warpath": {
         "1": 20148,
         "2": 20149
@@ -913,8 +913,8 @@
     },
     {
       "id": 20141,
-      "no": 470105,
-      "lv": 1,
+      "no": 470111,
+      "lv": 222,
       "lock": false,
       "weapon_list": [],
       "god_weapon_lv": 0,
@@ -924,10 +924,10 @@
       "soul_skill_lv": 0,
       "life_star_lvl": 0,
       "hyperlink_lv": 0,
-      "linked_hero_id": 0,
-      "sharelv": 0,
+      "linked_hero_id": 20101,
+      "sharelv": 222,
       "tips_no_list": [
-        0,
+        513505,
         0,
         0,
         0,
@@ -946,7 +946,8 @@
     {
       "no": 513505,
       "hero_id": [
-        20101
+        20101,
+        20141
       ]
     },
     {
@@ -1110,12 +1111,13 @@
       "id": 20146,
       "no": 10006,
       "attr_nos": [
-        1,
-        2,
-        1
+        54,
+        59,
+        69
       ],
       "skill_nos": [
-        1
+        51,
+        26
       ],
       "status": 0,
       "recast_attr_nos": [],
@@ -1127,11 +1129,12 @@
       "id": 20147,
       "no": 10005,
       "attr_nos": [
-        1,
-        2
+        41,
+        45
       ],
       "skill_nos": [
-        1
+        54,
+        29
       ],
       "status": 0,
       "recast_attr_nos": [],
@@ -1176,6 +1179,14 @@
       "no": 500001,
       "lv": 2,
       "star": 1,
+      "hero_id": 0,
+      "resonance_id": 0
+    },
+    {
+      "id": 20151,
+      "no": 501003,
+      "lv": 1,
+      "star": 3,
       "hero_id": 20101,
       "resonance_id": 0
     }

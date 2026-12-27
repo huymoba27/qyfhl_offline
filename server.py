@@ -958,21 +958,31 @@ class OfflineGameRouter:
         elif pid == 10249:  # RuneDressReq (id, hero_id, index) -> RuneDressResp (10256)
             rid = int(req.get("id", 0))
             hid = int(req.get("hero_id", 0))
-            idx = max(0, int(req.get("index", 0)))
+            raw_idx = int(req.get("index", 1))
+            # Client sends 1-based slot index (1 or 2); map to 0-based [slot0, slot1]
+            slot = (raw_idx - 1) if raw_idx >= 1 else 0
+            slot = max(0, min(1, slot))
             h = self.save.get_hero(hid)
+            upd_h: list[dict[str, Any]] = []
             if h and rid > 0:
-                rl = [int(x) for x in (h.get("rune_list") or [])]
-                while len(rl) < max(2, idx + 1):
+                # Remove rid from any other hero first
+                for oh in self.save.data.get("heroes", []):
+                    if int(oh["id"]) != hid and rid in [int(x) for x in (oh.get("rune_list") or [])]:
+                        oh["rune_list"] = [0 if int(x) == rid else int(x) for x in oh["rune_list"]]
+                        upd_h.append(oh)
+                rl = [int(x) for x in (h.get("rune_list") or [])][:2]
+                while len(rl) < 2:
                     rl.append(0)
                 for i, v in enumerate(rl):
-                    if v == rid and i != idx:
+                    if v == rid and i != slot:
                         rl[i] = 0
-                rl[idx] = rid
+                rl[slot] = rid
                 h["rune_list"] = rl
+                upd_h.append(h)
                 self.save.save()
-            replies.append((10256, {"id": rid, "hero_id": hid, "index": idx}))
-            if h:
-                replies.append((277, {"hero_list": [h]}))
+            replies.append((10256, {"id": rid, "hero_id": hid, "index": raw_idx}))
+            if upd_h:
+                replies.append((277, {"hero_list": upd_h}))
                 replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
                 replies.append((1559, self.save.build_lineup_resp()))
         elif pid == 10264:  # RuneTaskOffReq (id, hero_id) -> RuneTaskOffResp (10265)
@@ -1000,7 +1010,15 @@ class OfflineGameRouter:
                     if nxt > 0:
                         robj["no"] = nxt
                     if int(hrow.get("hardening_type") or 0) == 1:
-                        robj.setdefault("attr_nos", []).append(1)
+                        # Pick authentic attribute ID from hardening attributeGroup (e.g. '111_10000' -> group 111)
+                        grp_s = str(hrow.get("attributeGroup") or "").split("_")[0]
+                        added_aid = 69
+                        if grp_s.isdigit():
+                            gnum = int(grp_s)
+                            cands = [aid for aid, r in self.cfg.rune_attrs.items() if int(r.get("group") or 0) == gnum]
+                            if cands:
+                                added_aid = cands[0]
+                        robj.setdefault("attr_nos", []).append(added_aid)
                     self.save.save()
             replies.append((10275, {"id": rid, "rune": robj} if robj else {"id": rid}))
             if cost_changed:
