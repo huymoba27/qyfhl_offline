@@ -10,19 +10,19 @@
     "legion_id": 0,
     "open_days": 365,
     "skin_no": 290001,
-    "max_ce": 1129059,
+    "max_ce": 1223513,
     "main_server_no": 1,
     "area_code": 1,
     "unlock_six_hero": true,
     "create_role_time": 1795760213,
     "last_logout_time": 1798352153
   },
-  "next_uid": 20145,
+  "next_uid": 20150,
   "props": [
     {
       "type": 1,
       "no": 100001,
-      "num": 984202563
+      "num": 984122563
     },
     {
       "type": 1,
@@ -52,122 +52,122 @@
     {
       "type": 5,
       "no": 50036,
-      "num": 297
+      "num": 396
     },
     {
       "type": 5,
       "no": 50011,
-      "num": 198
+      "num": 297
     },
     {
       "type": 5,
       "no": 50012,
-      "num": 198
+      "num": 297
     },
     {
       "type": 5,
       "no": 500092,
-      "num": 297
+      "num": 396
     },
     {
       "type": 5,
       "no": 500102,
-      "num": 297
+      "num": 396
     },
     {
       "type": 5,
       "no": 500019,
-      "num": 297
+      "num": 396
     },
     {
       "type": 5,
       "no": 50735,
-      "num": 297
+      "num": 396
     },
     {
       "type": 5,
       "no": 50761,
-      "num": 297
+      "num": 396
     },
     {
       "type": 5,
       "no": 500105,
-      "num": 99
+      "num": 198
     },
     {
       "type": 5,
       "no": 50710,
-      "num": 237
+      "num": 336
     },
     {
       "type": 5,
       "no": 50711,
-      "num": 297
+      "num": 396
     },
     {
       "type": 5,
       "no": 50709,
-      "num": 297
+      "num": 396
     },
     {
       "type": 5,
       "no": 50201,
-      "num": 297
+      "num": 396
     },
     {
       "type": 5,
       "no": 50207,
-      "num": 0
+      "num": 99
     },
     {
       "type": 2,
       "no": 110002,
-      "num": 2998997
+      "num": 3998996
     },
     {
       "type": 2,
       "no": 110096,
-      "num": 2999997
+      "num": 3999996
     },
     {
       "type": 2,
       "no": 200401,
-      "num": 2999997
+      "num": 3999996
     },
     {
       "type": 2,
       "no": 200402,
-      "num": 2999997
+      "num": 3999996
     },
     {
       "type": 2,
       "no": 110030,
-      "num": 2999397
+      "num": 3999396
     },
     {
       "type": 2,
       "no": 110032,
-      "num": 2999997
+      "num": 3999996
     },
     {
       "type": 2,
       "no": 110022,
-      "num": 2999027
+      "num": 3999026
     },
     {
       "type": 2,
       "no": 110231,
-      "num": 2999958
+      "num": 3999957
     },
     {
       "type": 2,
       "no": 110232,
-      "num": 2999996
+      "num": 3999995
     },
     {
       "type": 5,
       "no": 42036,
-      "num": 2997
+      "num": 3996
     },
     {
       "type": 6,
@@ -187,97 +187,97 @@
     {
       "type": 27,
       "no": 270500,
-      "num": 1998
+      "num": 2997
     },
     {
       "type": 27,
       "no": 270504,
-      "num": 1998
+      "num": 2997
     },
     {
       "type": 27,
       "no": 270505,
-      "num": 1980
+      "num": 2979
     },
     {
       "type": 27,
       "no": 270600,
-      "num": 1998
+      "num": 2997
     },
     {
       "type": 27,
       "no": 270604,
-      "num": 1998
+      "num": 2997
     },
     {
       "type": 27,
       "no": 270605,
-      "num": 1997
+      "num": 2996
     },
     {
       "type": 27,
       "no": 270900,
-      "num": 1998
+      "num": 2997
     },
     {
       "type": 52,
       "no": 5210000,
-      "num": 247
+      "num": 1246
     },
     {
       "type": 2,
       "no": 200315,
-      "num": 99999
+      "num": 199998
     },
     {
       "type": 52,
       "no": 5201000,
-      "num": 999
+      "num": 1998
     },
     {
       "type": 52,
       "no": 5205000,
-      "num": 999
+      "num": 1998
     },
     {
       "type": 8,
       "no": 19001700,
-      "num": 9
+      "num": 19
     },
     {
       "type": 8,
       "no": 19001701,
-      "num": 9
+      "num": 19
     },
     {
       "type": 8,
       "no": 19001702,
-      "num": 9
+      "num": 19
     },
     {
       "type": 8,
       "no": 19001703,
-      "num": 9
+      "num": 19
     },
     {
       "type": 8,
       "no": 19001600,
-      "num": 10
+      "num": 20
     },
     {
       "type": 8,
       "no": 19001601,
-      "num": 10
+      "num": 20
     },
     {
       "type": 8,
       "no": 19001602,
-      "num": 10
+      "num": 20
     },
     {
       "type": 8,
       "no": 19001603,
-      "num": 10
+      "num": 20
     },
     {
       "type": 51,
@@ -313,6 +313,41 @@
       "type": 51,
       "no": 510038,
       "num": 8
+    },
+    {
+      "type": 2,
+      "no": 110019,
+      "num": 99999
+    },
+    {
+      "type": 2,
+      "no": 110020,
+      "num": 9949
+    },
+    {
+      "type": 1,
+      "no": 100029,
+      "num": 999899
+    },
+    {
+      "type": 10,
+      "no": 500000,
+      "num": 749
+    },
+    {
+      "type": 10,
+      "no": 501000,
+      "num": 999
+    },
+    {
+      "type": 19,
+      "no": 2000100,
+      "num": 999
+    },
+    {
+      "type": 19,
+      "no": 2000200,
+      "num": 999
     }
   ],
   "heroes": [
@@ -346,7 +381,16 @@
         0,
         0,
         0
-      ]
+      ],
+      "rune_list": [
+        20146,
+        0
+      ],
+      "treasure_id": 20150,
+      "warpath": {
+        "1": 20148,
+        "2": 20149
+      }
     },
     {
       "id": 20104,
@@ -1060,5 +1104,80 @@
   },
   "settings": {
     "free_cost": false
-  }
+  },
+  "runes": [
+    {
+      "id": 20146,
+      "no": 10006,
+      "attr_nos": [
+        1,
+        2,
+        1
+      ],
+      "skill_nos": [
+        1
+      ],
+      "status": 0,
+      "recast_attr_nos": [],
+      "recast_skill_nos": [],
+      "lock_attr": [],
+      "lock_skill": []
+    },
+    {
+      "id": 20147,
+      "no": 10005,
+      "attr_nos": [
+        1,
+        2
+      ],
+      "skill_nos": [
+        1
+      ],
+      "status": 0,
+      "recast_attr_nos": [],
+      "recast_skill_nos": [],
+      "lock_attr": [],
+      "lock_skill": []
+    }
+  ],
+  "warpaths": [
+    {
+      "warpath_id": 20148,
+      "warpath_no": 2010101,
+      "lv": 2,
+      "main_attr_id": 10001,
+      "main_up_attr_id": [],
+      "vice_attr_id": [
+        10002
+      ],
+      "vice_up_attr_id": [],
+      "is_lock": false,
+      "hero_id": 20101,
+      "top_lib_id": 0
+    },
+    {
+      "warpath_id": 20149,
+      "warpath_no": 2010102,
+      "lv": 1,
+      "main_attr_id": 10002,
+      "main_up_attr_id": [],
+      "vice_attr_id": [
+        10001
+      ],
+      "vice_up_attr_id": [],
+      "is_lock": false,
+      "hero_id": 20101,
+      "top_lib_id": 0
+    }
+  ],
+  "treasures": [
+    {
+      "id": 20150,
+      "no": 500001,
+      "lv": 2,
+      "star": 1,
+      "hero_id": 20101,
+      "resonance_id": 0
+    }
+  ]
 }

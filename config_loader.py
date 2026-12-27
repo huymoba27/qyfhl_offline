@@ -89,6 +89,17 @@ class GameConfig:
         self.equip_sets: dict[int, dict[str, str]] = {}
         self.god_weapons: dict[int, dict[str, str]] = {}
         self.god_weapon_upgrades: dict[int, dict[str, str]] = {}
+        self.runes: dict[int, dict[str, str]] = {}
+        self.rune_attrs: dict[int, dict[str, str]] = {}
+        self.rune_hardening: dict[int, dict[str, str]] = {}
+        self.treasures: dict[int, dict[str, str]] = {}
+        self.treasure_ups: list[dict[str, str]] = []
+        self.treasure_pieces: dict[int, dict[str, str]] = {}
+        self.warpaths: dict[int, dict[str, str]] = {}
+        self.warpath_lib: dict[int, dict[str, str]] = {}
+        self.warpath_upgrades: dict[int, dict[str, str]] = {}
+        self.warpath_suits: dict[int, dict[str, str]] = {}
+        self.warpath_pieces: dict[int, dict[str, str]] = {}
         self.hero_upgrades: dict[int, dict[str, str]] = {}
         self.hero_progression: dict[int, dict[str, str]] = {}
         self.hero_stages: dict[int, dict[str, str]] = {}
@@ -144,6 +155,16 @@ class GameConfig:
             ("equip_Equip_tz", "id", "equip_sets"),
             ("equip_Weapon", "id", "god_weapons"),
             ("equip_Weapon_Upgrade", "id", "god_weapon_upgrades"),
+            ("TigerPendant_TigerPendant", "id", "runes"),
+            ("TigerPendant_Attribute", "id", "rune_attrs"),
+            ("TigerPendant_hardening", "tigerpendant", "rune_hardening"),
+            ("Treasure_Treasure", "id", "treasures"),
+            ("Item_TreasurePieces", "id", "treasure_pieces"),
+            ("Warpath_Warpath", "id", "warpaths"),
+            ("Warpath_WarpathLibrary", "id", "warpath_lib"),
+            ("Warpath_WarpathUpgrade", "level", "warpath_upgrades"),
+            ("Warpath_WarpathSuit", "id", "warpath_suits"),
+            ("Item_WarpathPieces", "id", "warpath_pieces"),
             ("Item_Gift", "id", "item_gifts"),
             ("General_FunctionOpen", "id", "function_open"),
             ("Attribute_Attribute", "id", "attributes"),
@@ -152,6 +173,17 @@ class GameConfig:
             chunks = raw_tables.get(tname)
             if chunks:
                 setattr(self, attr_name, parse_table_dicts(chunks, kcol))
+        # Treasure_TreasureUp has composite key (model_id, quality=level)
+        if "Treasure_TreasureUp" in raw_tables:
+            raw_tu = b"".join(gzip.decompress(c) for c in raw_tables["Treasure_TreasureUp"]).decode("utf-8", errors="replace")
+            rows_tu = list(csv.reader(io.StringIO(raw_tu)))
+            if rows_tu:
+                hdr_tu = rows_tu[0]
+                self.treasure_ups = [
+                    {hdr_tu[i]: (r[i] if i < len(r) else "") for i in range(len(hdr_tu))}
+                    for r in rows_tu[1:]
+                    if r and r[0].strip().isdigit()
+                ]
         self.valid_wraith_models = {
             int(r["model_id"]) for r in self.wraiths.values()
             if str(r.get("model_id", "")).isdigit()

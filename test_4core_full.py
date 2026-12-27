@@ -75,12 +75,12 @@ assert sm.get_hero(linh_id)["lv"] == 1 and (sm.get_hero(linh_id)["no"] % 100) ==
 print("[PASS] 5. Soul/Linh Link (314/316) OK: inherits LV+Star, follows upgrade, resets on unlink")
 
 # 6. Tips / Cẩm Nang gắn tướng (849/855/857/853/851)
-assert send(855, {"tips_no": 510035})[856]["tips_data"]["no"] == 510035
-assert send(857, {"no": 510035})[858]["new_no"] == 510036
-assert send(853, {"no": 510036, "hero_id": lb1_id, "index": 0})[854]["no"] == 510036
-assert 510036 in sm.get_hero(lb1_id)["tips_no_list"]
-assert send(851, {"no": 510036, "hero_id": lb1_id})[852]["no"] == 510036
-assert 510036 not in sm.get_hero(lb1_id)["tips_no_list"]
+assert send(855, {"tips_no": 510100})[856]["tips_data"]["no"] == 510100
+assert send(857, {"no": 510100})[858]["new_no"] == 510101
+assert send(853, {"no": 510101, "hero_id": lb1_id, "index": 0})[854]["no"] == 510101
+assert 510101 in sm.get_hero(lb1_id)["tips_no_list"]
+assert send(851, {"no": 510101, "hero_id": lb1_id})[852]["no"] == 510101
+assert 510101 not in sm.get_hero(lb1_id)["tips_no_list"]
 print("[PASS] 6. Tips / Cẩm nang gắn tướng (855/857/853/851) OK: active, upstar, dress, takeoff")
 
 # 7. Stratagem (39010/39016/39018/39020/39014) + Beast (12821/12819/12803/12805/12807) + Wraiths (35073..35083) + Weapon (2051/2055)

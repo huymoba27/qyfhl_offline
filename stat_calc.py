@@ -148,6 +148,14 @@ class StatCalculator:
             except ValueError:
                 pass
 
+        # Treasure_TreasureUp by (model_id, lv)
+        self.treasure_up_by_mlv: dict[tuple[int, int], dict[str, str]] = {}
+        for row in getattr(cfg, "treasure_ups", []):
+            try:
+                self.treasure_up_by_mlv[(int(row.get("model_id") or 0), int(row.get("quality") or 0))] = row
+            except ValueError:
+                pass
+
     def calc_wraith_attrs(self, w: dict[str, Any]) -> dict[int, float]:
         """Compute exact CSV attributes for a single Wraith instance."""
         mid = str(w.get("model_id", ""))
@@ -276,7 +284,7 @@ class StatCalculator:
 
         return g
 
-    def calc_hero(self, hero: dict[str, Any], global_attrs: dict[int, float]) -> dict[str, Any]:
+    def calc_hero(self, hero: dict[str, Any], global_attrs: dict[int, float], save_data: dict[str, Any] | None = None) -> dict[str, Any]:
         hno = int(hero.get("no", 0))
         lv = max(1, int(hero.get("lv", 1)), int(hero.get("sharelv", 0)))
         gw = max(0, int(hero.get("god_weapon_lv", 0)), int(hero.get("share_god_weapon_lv", 0)))
@@ -361,6 +369,64 @@ class StatCalculator:
                     raw[1] = raw.get(1, 0.0) + su * 0.12
                     raw[3] = raw.get(3, 0.0) + su * 1.2
 
+        # Runes / Hổ Phù (hero.rune_list -> save.runes -> TigerPendant_Attribute)
+        if save_data is not None:
+            rune_by_id = {int(r["id"]): r for r in (save_data.get("runes") or []) if "id" in r}
+            for rid in hero.get("rune_list") or []:
+                robj = rune_by_id.get(int(rid))
+                if not robj:
+                    continue
+                for aid in robj.get("attr_nos") or []:
+                    arow = self.cfg.rune_attrs.get(int(aid))
+                    if arow:
+                        merge_attrs(raw, parse_attr_str(arow.get("attribute")))
+
+            # Treasure / Bảo Vật (hero.treasure_id -> save.treasures -> Treasure_Treasure + Treasure_TreasureUp)
+            tid = int(hero.get("treasure_id") or 0)
+            if tid > 0:
+                tobj = next((t for t in (save_data.get("treasures") or []) if int(t.get("id", 0)) == tid), None)
+                if tobj:
+                    tno = int(tobj.get("no", 0))
+                    tlv = max(1, int(tobj.get("lv", 1)))
+                    trow = self.cfg.treasures.get(tno)
+                    if trow:
+                        merge_attrs(raw, parse_attr_str(trow.get("attr")))
+                        tmid = int(trow.get("model_id") or (tno // 1000 * 1000))
+                        tu = self.treasure_up_by_mlv.get((tmid, tlv))
+                        if tu:
+                            merge_attrs(raw, parse_attr_str(tu.get("qualifications")))
+
+            # Warpath / Chiến Pháp (hero.warpath -> save.warpaths -> Warpath_WarpathLibrary + Warpath_WarpathSuit)
+            wp_map = hero.get("warpath") or {}
+            if wp_map:
+                wp_by_id = {int(w["warpath_id"]): w for w in (save_data.get("warpaths") or []) if "warpath_id" in w}
+                suit_cnt: dict[int, int] = defaultdict(int)
+                for wid in wp_map.values():
+                    wobj = wp_by_id.get(int(wid))
+                    if not wobj:
+                        continue
+                    wlv = max(1, int(wobj.get("lv", 1)))
+                    main_id = int(wobj.get("main_attr_id", 0))
+                    mrow = self.cfg.warpath_lib.get(main_id)
+                    if mrow:
+                        merge_attrs(raw, parse_attr_str(mrow.get("attr")))
+                        if wlv > 1:
+                            merge_attrs(raw, parse_attr_str(mrow.get("attr_upgrade"), mult=float(wlv - 1)))
+                    for vid in wobj.get("vice_attr_id") or []:
+                        vrow = self.cfg.warpath_lib.get(int(vid))
+                        if vrow:
+                            merge_attrs(raw, parse_attr_str(vrow.get("attr")))
+                    wcfg = self.cfg.warpaths.get(int(wobj.get("warpath_no", 0)))
+                    if wcfg:
+                        sid = int(wcfg.get("suit") or 0)
+                        if sid > 0:
+                            suit_cnt[sid] += 1
+                for sid, cnt in suit_cnt.items():
+                    if cnt >= 2:
+                        srow = self.cfg.warpath_suits.get(sid)
+                        if srow:
+                            merge_attrs(raw, parse_attr_str(srow.get("suit_2")))
+
         # Apply official percentage multipliers (5..8 = base %, 9..12 = total %, in 1/10000 units)
         final_atk = raw.get(1, 1000.0) * (1.0 + raw.get(5, 0.0) / 10000.0) * (1.0 + raw.get(9, 0.0) / 10000.0)
         final_def = raw.get(2, 300.0) * (1.0 + raw.get(6, 0.0) / 10000.0) * (1.0 + raw.get(10, 0.0) / 10000.0)
@@ -401,7 +467,7 @@ class StatCalculator:
         total_power = 0
         all_powers = []
         for h in save_data.get("heroes", []):
-            res = self.calc_hero(h, g_attrs)
+            res = self.calc_hero(h, g_attrs, save_data)
             all_powers.append(res["power"])
             if int(h["id"]) in lineup_uids:
                 total_power += res["power"]

@@ -953,6 +953,268 @@ class OfflineGameRouter:
             replies.append((1559, self.save.build_lineup_resp()))
         elif pid == 4097:  # GetRiskInfoReq -> GetRiskInfoResp (4098) — unlock all 101 FunctionOpen features
             replies.append((4098, {"risk_no": 500, "chapter": 50, "fast_fight_count": 10, "online_seconds": 3600, "station_boss_no": 50}))
+        elif pid == 10241:  # RuneInfoReq -> RuneInfoResp (10242) (Hổ Phù)
+            replies.append((10242, self.save.build_rune_info_resp()))
+        elif pid == 10249:  # RuneDressReq (id, hero_id, index) -> RuneDressResp (10256)
+            rid = int(req.get("id", 0))
+            hid = int(req.get("hero_id", 0))
+            idx = max(0, int(req.get("index", 0)))
+            h = self.save.get_hero(hid)
+            if h and rid > 0:
+                rl = [int(x) for x in (h.get("rune_list") or [])]
+                while len(rl) < max(2, idx + 1):
+                    rl.append(0)
+                for i, v in enumerate(rl):
+                    if v == rid and i != idx:
+                        rl[i] = 0
+                rl[idx] = rid
+                h["rune_list"] = rl
+                self.save.save()
+            replies.append((10256, {"id": rid, "hero_id": hid, "index": idx}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 10264:  # RuneTaskOffReq (id, hero_id) -> RuneTaskOffResp (10265)
+            rid = int(req.get("id", 0))
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            if h and rid > 0:
+                h["rune_list"] = [0 if int(x) == rid else int(x) for x in (h.get("rune_list") or [])]
+                self.save.save()
+            replies.append((10265, {"id": rid, "hero_id": hid}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 10274:  # RuneHardeningReq (id) -> RuneHardeningResp (10275)
+            rid = int(req.get("id", 0))
+            robj = next((r for r in self.save.data.get("runes", []) if int(r.get("id", 0)) == rid), None)
+            cost_changed = False
+            if robj:
+                hrow = self.cfg.rune_hardening.get(int(robj.get("no", 0)))
+                if hrow:
+                    if self.save.consume_csv_cost(hrow.get("cost")):
+                        cost_changed = True
+                    nxt = int(hrow.get("after_hardening") or 0)
+                    if nxt > 0:
+                        robj["no"] = nxt
+                    if int(hrow.get("hardening_type") or 0) == 1:
+                        robj.setdefault("attr_nos", []).append(1)
+                    self.save.save()
+            replies.append((10275, {"id": rid, "rune": robj} if robj else {"id": rid}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 10276:  # RuneLockReq (id, lock_attr, lock_skill) -> RuneLockResp (10277)
+            rid = int(req.get("id", 0))
+            la = [int(x) for x in (req.get("lock_attr") or [])]
+            ls = [int(x) for x in (req.get("lock_skill") or [])]
+            robj = next((r for r in self.save.data.get("runes", []) if int(r.get("id", 0)) == rid), None)
+            if robj:
+                robj["lock_attr"] = la
+                robj["lock_skill"] = ls
+                self.save.save()
+            replies.append((10277, {"id": rid, "lock_attr": la, "lock_skill": ls}))
+        elif pid == 26883:  # GetAllTreasureDataReq -> GetAllTreasureDataResp (26884) (Bảo Vật)
+            replies.append((26884, self.save.build_treasure_info_resp()))
+        elif pid == 26881:  # UnlockTreasureReq (treasure_no) -> UnlockTreasureResp (26882)
+            tno = int(req.get("treasure_no", 0))
+            trow = self.cfg.treasures.get(tno) or {}
+            cost_changed = False
+            if trow and self.save.consume_csv_cost(trow.get("unlock_cost")):
+                cost_changed = True
+            existing = next((t for t in self.save.data.get("treasures", []) if int(t.get("no", 0)) // 1000 == tno // 1000), None)
+            if existing:
+                tobj = existing
+            else:
+                tobj = {"id": self.save.alloc_uid(), "no": tno, "lv": 1, "star": int(trow.get("star_rating") or 0), "hero_id": 0, "resonance_id": 0}
+                self.save.data.setdefault("treasures", []).append(tobj)
+            self.save.save()
+            replies.append((26882, {"treasure": tobj}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 26885:  # TreasureLvUpReq (id) -> TreasureLvUpResp (26886)
+            tid = int(req.get("id", 0))
+            tobj = next((t for t in self.save.data.get("treasures", []) if int(t.get("id", 0)) == tid), None)
+            new_lv = 1
+            cost_changed = False
+            if tobj:
+                cur_lv = int(tobj.get("lv", 1))
+                trow = self.cfg.treasures.get(int(tobj.get("no", 0))) or {}
+                tmid = int(trow.get("model_id") or (int(tobj.get("no", 0)) // 1000 * 1000))
+                tu = self.stats.treasure_up_by_mlv.get((tmid, cur_lv + 1))
+                if tu and self.save.consume_csv_cost(tu.get("upcost")):
+                    cost_changed = True
+                tobj["lv"] = cur_lv + 1
+                new_lv = tobj["lv"]
+                self.save.save()
+            replies.append((26886, {"id": tid, "lv": new_lv}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 26887:  # TreasureStarUpReq (id) -> TreasureStarUpResp (26888)
+            tid = int(req.get("id", 0))
+            tobj = next((t for t in self.save.data.get("treasures", []) if int(t.get("id", 0)) == tid), None)
+            new_star = 1
+            cost_changed = False
+            if tobj:
+                cur_no = int(tobj.get("no", 0))
+                trow = self.cfg.treasures.get(cur_no) or {}
+                if self.save.consume_csv_cost(trow.get("cost")):
+                    cost_changed = True
+                if (cur_no + 1) in self.cfg.treasures:
+                    tobj["no"] = cur_no + 1
+                tobj["star"] = int(tobj.get("star", 0)) + 1
+                new_star = tobj["star"]
+                self.save.save()
+            replies.append((26888, {"id": tid, "star": new_star, "trammel_map": {}}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 26889:  # TreasureResetReq (id) -> TreasureResetResp (26896)
+            tid = int(req.get("id", 0))
+            tobj = next((t for t in self.save.data.get("treasures", []) if int(t.get("id", 0)) == tid), None)
+            if tobj:
+                tobj["lv"] = 1
+                self.save.save()
+            replies.append((26896, {"treasure": tobj, "awards": []} if tobj else {"awards": []}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 26897:  # HeroWearTreasureReq (hero_id, treasure_id) -> HeroWearTreasureResp (26898)
+            hid = int(req.get("hero_id", 0))
+            tid = int(req.get("treasure_id", 0))
+            h = self.save.get_hero(hid)
+            changed_t: list[dict[str, Any]] = []
+            upd_h: list[dict[str, Any]] = []
+            if h:
+                old_tid = int(h.get("treasure_id", 0) or 0)
+                if old_tid and old_tid != tid:
+                    old_t = next((t for t in self.save.data.get("treasures", []) if int(t.get("id", 0)) == old_tid), None)
+                    if old_t:
+                        old_t["hero_id"] = 0
+                        changed_t.append(old_t)
+                if tid > 0:
+                    tobj = next((t for t in self.save.data.get("treasures", []) if int(t.get("id", 0)) == tid), None)
+                    if tobj:
+                        prev_hid = int(tobj.get("hero_id", 0) or 0)
+                        if prev_hid and prev_hid != hid:
+                            ph = self.save.get_hero(prev_hid)
+                            if ph:
+                                ph["treasure_id"] = 0
+                                upd_h.append(ph)
+                        tobj["hero_id"] = hid
+                        changed_t.append(tobj)
+                h["treasure_id"] = tid
+                upd_h.append(h)
+                self.save.save()
+            replies.append((26898, {"change_treasure": changed_t}))
+            if upd_h:
+                replies.append((277, {"hero_list": upd_h}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 29193:  # WarpathQueryReq -> WarpathQueryResp (29200) (Chiến Pháp)
+            replies.append((29200, self.save.build_warpath_query_resp()))
+        elif pid == 29185:  # WarpathWearReq (hero_id, wear_info[{part, warpath_id}]) -> WarpathWearResp (29186)
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            changed_w: list[dict[str, Any]] = []
+            upd_h: list[dict[str, Any]] = []
+            if h:
+                wmap = {int(k): int(v) for k, v in (h.get("warpath") or {}).items() if int(v) > 0}
+                for wi in (req.get("wear_info") or []):
+                    part = int(wi.get("part", 0))
+                    wid = int(wi.get("warpath_id", 0))
+                    if part <= 0:
+                        continue
+                    old_wid = wmap.get(part, 0)
+                    if old_wid and old_wid != wid:
+                        old_w = next((w for w in self.save.data.get("warpaths", []) if int(w.get("warpath_id", 0)) == old_wid), None)
+                        if old_w:
+                            old_w["hero_id"] = 0
+                            changed_w.append(old_w)
+                    if wid == 0:
+                        wmap.pop(part, None)
+                    else:
+                        wobj = next((w for w in self.save.data.get("warpaths", []) if int(w.get("warpath_id", 0)) == wid), None)
+                        if wobj:
+                            prev_hid = int(wobj.get("hero_id", 0) or 0)
+                            if prev_hid and prev_hid != hid:
+                                ph = self.save.get_hero(prev_hid)
+                                if ph and ph.get("warpath"):
+                                    ph["warpath"] = {k: v for k, v in ph["warpath"].items() if int(v) != wid}
+                                    upd_h.append(ph)
+                            wobj["hero_id"] = hid
+                            changed_w.append(wobj)
+                            wmap[part] = wid
+                h["warpath"] = wmap
+                upd_h.append(h)
+                self.save.save()
+            replies.append((29186, {"hero_id": hid, "warpath_info": (h.get("warpath") or {}) if h else {}, "change_warpath_info": changed_w}))
+            if upd_h:
+                replies.append((277, {"hero_list": upd_h}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 29189:  # WarpathUpgradeReq (warpath_id) -> WarpathUpgradeResp (29190)
+            wid = int(req.get("warpath_id", 0))
+            wobj = next((w for w in self.save.data.get("warpaths", []) if int(w.get("warpath_id", 0)) == wid), None)
+            cost_changed = False
+            if wobj:
+                cur_lv = int(wobj.get("lv", 1))
+                urow = self.cfg.warpath_upgrades.get(cur_lv) or {}
+                if self.save.consume_csv_cost(urow.get("coin")):
+                    cost_changed = True
+                wobj["lv"] = cur_lv + 1
+                self.save.save()
+            replies.append((29190, {"warpath_info": wobj} if wobj else {}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 29205:  # WarpathPieceSynthesisReq (info[{piece_no, count}]) -> WarpathPieceSynthesisResp (29206)
+            spawned: list[dict[str, Any]] = []
+            cost_changed = False
+            for it in (req.get("info") or []):
+                pno = int(it.get("piece_no", 0))
+                cnt = max(1, int(it.get("count", 1)))
+                prow = self.cfg.warpath_pieces.get(pno) or {}
+                ccnt = int(prow.get("compose_count") or 50)
+                if not self.save.is_free_cost():
+                    self.save.add_prop(19, pno, -ccnt * cnt)
+                    cost_changed = True
+                for _ in range(cnt):
+                    wnew = {
+                        "warpath_id": self.save.alloc_uid(),
+                        "warpath_no": 2010101,
+                        "lv": 1,
+                        "main_attr_id": 10001,
+                        "main_up_attr_id": [],
+                        "vice_attr_id": [10002],
+                        "vice_up_attr_id": [],
+                        "is_lock": False,
+                        "hero_id": 0,
+                        "top_lib_id": 0,
+                    }
+                    self.save.data.setdefault("warpaths", []).append(wnew)
+                    spawned.append(wnew)
+            self.save.save()
+            replies.append((29206, {"warpath_info": spawned}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+        elif pid == 29201:  # WarpathLockReq (warpath_id[]) -> WarpathLockResp (29202)
+            lstate = {}
+            for wid in (req.get("warpath_id") or []):
+                wobj = next((w for w in self.save.data.get("warpaths", []) if int(w.get("warpath_id", 0)) == int(wid)), None)
+                if wobj:
+                    wobj["is_lock"] = not bool(wobj.get("is_lock", False))
+                    lstate[int(wid)] = wobj["is_lock"]
+            self.save.save()
+            replies.append((29202, {"lock_state": lstate}))
         elif pid == 5121:  # FindHeroAttributeListLoginReq -> FindHeroAttributeListLoginResp (5122)
             replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
         elif pid == 318:  # HeroSoulSkillUpReq -> HeroSoulSkillUpResp (319)
@@ -1224,6 +1486,9 @@ def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
                         (39009, router.save.build_stratagem_info_resp()),
                         (12802, router.save.build_beast_info_resp()),
                         (35082, router.save.build_wraiths_list_resp(router.stats)),
+                        (10242, router.save.build_rune_info_resp()),
+                        (26884, router.save.build_treasure_info_resp()),
+                        (29200, router.save.build_warpath_query_resp()),
                     ]:
                         raw = router.schema.encode_packet(pid, pl, code=0)
                         b64 = base64.b64encode(raw).decode("ascii")

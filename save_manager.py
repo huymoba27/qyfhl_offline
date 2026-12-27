@@ -403,9 +403,28 @@ class SaveManager:
             (8, 19001601, 10),    # Chiếu Đảm Kim Khải (Part 2)
             (8, 19001602, 10),    # Chiếu Đảm Chi Quan (Part 3)
             (8, 19001603, 10),    # Chiếu Đảm Chi Ngoa (Part 4)
+            # Hổ Phù (TigerPendant) + Bảo Vật (Treasure) + Chiến Pháp (Warpath)
+            (2, 110019, 99999),   # Tẩy luyện Hổ Phù
+            (2, 110020, 9999),    # Tôi luyện / Hardening Hổ Phù
+            (1, 100029, 999999),  # Kinh nghiệm nâng cấp Bảo Vật
+            (10, 500000, 999),    # Mảnh Bảo Vật Trâm Phượng
+            (10, 501000, 999),    # Mảnh Bảo Vật Triều Long Châu
+            (19, 2000100, 999),   # Mảnh Binh Pháp Xanh Lục
+            (19, 2000200, 999),   # Mảnh Binh Pháp Lam
         ]
         for pt, no, amt in pack:
             self.add_prop(pt, no, amt)
+        # Seed 2 starter VN Runes & 2 starter VN Warpaths if empty so user can equip & test immediately
+        if not self.data.get("runes"):
+            self.data["runes"] = [
+                {"id": self.alloc_uid(), "no": 10005, "attr_nos": [1, 2], "skill_nos": [1], "status": 0, "recast_attr_nos": [], "recast_skill_nos": [], "lock_attr": [], "lock_skill": []},
+                {"id": self.alloc_uid(), "no": 10005, "attr_nos": [1, 2], "skill_nos": [1], "status": 0, "recast_attr_nos": [], "recast_skill_nos": [], "lock_attr": [], "lock_skill": []},
+            ]
+        if not self.data.get("warpaths"):
+            self.data["warpaths"] = [
+                {"warpath_id": self.alloc_uid(), "warpath_no": 2010101, "lv": 1, "main_attr_id": 10001, "main_up_attr_id": [], "vice_attr_id": [10002], "vice_up_attr_id": [], "is_lock": False, "hero_id": 0, "top_lib_id": 0},
+                {"warpath_id": self.alloc_uid(), "warpath_no": 2010102, "lv": 1, "main_attr_id": 10002, "main_up_attr_id": [], "vice_attr_id": [10001], "vice_up_attr_id": [], "is_lock": False, "hero_id": 0, "top_lib_id": 0},
+            ]
         self.save()
         return len(pack)
 
@@ -550,6 +569,28 @@ class SaveManager:
         return {
             "tip_list": tips,
             "total_lv": total_lv,
+        }
+
+    def build_rune_info_resp(self) -> dict[str, Any]:
+        return {
+            "rune_list": copy.deepcopy(self.data.get("runes", [])),
+            "compose_value": int(self.data.get("rune_compose_value", 0)),
+        }
+
+    def build_treasure_info_resp(self) -> dict[str, Any]:
+        return {
+            "treasure_list": copy.deepcopy(self.data.get("treasures", [])),
+            "trammel_map": {},
+        }
+
+    def build_warpath_query_resp(self) -> dict[str, Any]:
+        wmap = {}
+        for w in self.data.get("warpaths", []):
+            if "warpath_id" in w:
+                wmap[int(w["warpath_id"])] = copy.deepcopy(w)
+        return {
+            "warpath_info": wmap,
+            "rollback_remain_cnt": 5,
         }
 
     def build_wraiths_list_resp(self, stats: Any = None) -> dict[str, Any]:
