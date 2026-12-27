@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import http.server
@@ -19,7 +20,10 @@ import urllib.request
 from typing import Any
 
 from battle_engine import BattleEngine, ENEMY_PRESETS
+from cn_mode import build_profile_components
 from config_loader import GameConfig
+from handlers.legion_shop import handle_legion_shop
+from handlers.pve_arena import handle_pve_arena
 from proto_codec import ProtoSchema
 from save_manager import SaveManager
 from stat_calc import StatCalculator
@@ -1185,8 +1189,6 @@ class OfflineGameRouter:
                 replies.append((514, self.save.build_all_props_resp()))
             replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
             replies.append((1559, self.save.build_lineup_resp()))
-        elif pid == 4097:  # GetRiskInfoReq -> GetRiskInfoResp (4098) — unlock all 101 FunctionOpen features
-            replies.append((4098, {"risk_no": 500, "chapter": 50, "fast_fight_count": 10, "online_seconds": 3600, "station_boss_no": 50}))
         elif pid == 10241:  # RuneInfoReq -> RuneInfoResp (10242) (Hổ Phù)
             replies.append((10242, self.save.build_rune_info_resp()))
         elif pid == 10249:  # RuneDressReq (id, hero_id, index) -> RuneDressResp (10256)
@@ -2209,12 +2211,13 @@ class OfflineGameRouter:
             resp_id = self.schema.msg_name_to_id.get(resp_name, pid + 1)
             replies.append((resp_id, {"resp": br}))
         else:
-            # Generic empty Resp fallback so client doesn't hang waiting on unimplemented side modules
-            if mname.endswith("Req"):
-                resp_name = mname[:-3] + "Resp"
-                resp_id = self.schema.msg_name_to_id.get(resp_name)
-                if resp_id:
-                    replies.append((resp_id, {}))
+            if not (handle_pve_arena(self, pid, req, replies) or handle_legion_shop(self, pid, req, replies)):
+                # Generic empty Resp fallback so client doesn't hang waiting on unimplemented side modules
+                if mname.endswith("Req"):
+                    resp_name = mname[:-3] + "Resp"
+                    resp_id = self.schema.msg_name_to_id.get(resp_name)
+                    if resp_id:
+                        replies.append((resp_id, {}))
 
         out_frames: list[bytes] = []
         if any(rpid == 5122 for rpid, _ in replies):
@@ -2497,16 +2500,15 @@ def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
 
 
 def main() -> None:
-    proto_file = DATA_DIR / "vn_MessageProto.proto"
-    if not proto_file.exists():
-        proto_file = DATA_DIR / "cn_MessageProto.proto"
-    print(f"[INIT] Loading ProtoSchema: {proto_file.name}")
-    schema = ProtoSchema(proto_file)
+    parser = argparse.ArgumentParser(description="QYFHL Local Offline Server + Web GM")
+    parser.add_argument("--mode", choices=["vn", "cn"], default="vn", help="Client profile mode: vn (default) or cn")
+    args = parser.parse_args()
+
+    print(f"[INIT] Profile mode: {args.mode.upper()}")
+    schema, cfg, save = build_profile_components(args.mode)
     print(f"[INIT] Loaded {len(schema.messages)} messages, {len(schema.msg_id_to_name)} MsgIDs")
-    cfg = GameConfig()
     cat = cfg.catalog_summary()
     print(f"[INIT] Loaded Pack_Config ({cat['pack']}): {cat['counts']}")
-    save = SaveManager()
     router = OfflineGameRouter(schema, cfg, save)
     start_ws_server(router, "127.0.0.1", WS_PORT)
     httpd = socketserver.ThreadingTCPServer(("127.0.0.1", HTTP_PORT), make_http_handler(router, cat))

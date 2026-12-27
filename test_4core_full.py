@@ -34,8 +34,8 @@ assert len(sm.data["heroes"]) == 0, "Blank account should start with 0 heroes"
 r = send(1, {"token": "test", "server_no": 1})
 assert len(r[2].get("guide_func_open", [])) > 100
 r_risk = send(4097, {})
-assert r_risk[4098]["risk_no"] == 500
-print(f"[PASS] 1. Blank account login OK (0 heroes, {len(r[2]['guide_func_open'])} popups suppressed, risk_no=500)")
+assert r_risk[4098]["risk_no"] >= 1
+print(f"[PASS] 1. Blank account login OK (0 heroes, {len(r[2]['guide_func_open'])} popups suppressed, risk_no={r_risk[4098]['risk_no']})")
 
 # 2. Open Thần Ma chest (50011 -> 451400 Lu Bu Ma) & Linh chest (500092 -> 460100) + Synthesize copies
 send(518, {"gift_bag_no": 50011, "use_num": 2, "props": [{"prop_no": 451400, "num": 2}]})
