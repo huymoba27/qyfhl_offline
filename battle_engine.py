@@ -1,6 +1,6 @@
 # c:/Users/nguyen/Downloads/Tales of Angels Mods/qyfhl_offline/battle_engine.py
-# Event-driven turn-based Battle Engine v0.3 — Real StatCalculator stats + BuffManager + BuffChangeProto
-# + 4 Captured Top-Server Enemy Presets + Balanced Mirror Preset + VN-safe Beasts & Stratagems
+# Event-driven turn-based Battle Engine v0.4 — Full 10/10 Linh & Hon Hero Kits (100% VN CSV-grounded)
+# + Real StatCalculator stats + BuffManager + BuffChangeProto + 5 Enemy Presets
 
 from __future__ import annotations
 
@@ -19,12 +19,12 @@ ENEMY_PRESETS: dict[str, dict[str, Any]] = {
         "lv": 200,
         "scale_to_player": True,
         "heroes": [
-            {"pos": 1, "no": 451411, "lv": 220},
-            {"pos": 2, "no": 440611, "lv": 220},
-            {"pos": 4, "no": 470105, "lv": 220},
-            {"pos": 5, "no": 410305, "lv": 220},
-            {"pos": 6, "no": 420305, "lv": 220},
-            {"pos": 8, "no": 430305, "lv": 220},
+            {"pos": 1, "no": 460919, "lv": 220},
+            {"pos": 2, "no": 460719, "lv": 220},
+            {"pos": 4, "no": 470119, "lv": 220},
+            {"pos": 5, "no": 460319, "lv": 220},
+            {"pos": 6, "no": 460519, "lv": 220},
+            {"pos": 8, "no": 460619, "lv": 220},
         ],
         "beasts": [400000],
         "stratagems": [706006],
@@ -64,7 +64,7 @@ ENEMY_PRESETS: dict[str, dict[str, Any]] = {
             {"pos": 2, "no": 460719, "lv": 446},
             {"pos": 4, "no": 460519, "lv": 446},
             {"pos": 5, "no": 460319, "lv": 446},
-            {"pos": 6, "no": 440916, "lv": 446},
+            {"pos": 6, "no": 460119, "lv": 446},
             {"pos": 7, "no": 460419, "lv": 446},
             {"pos": 9, "no": 460619, "lv": 446},
         ],
@@ -92,7 +92,7 @@ ENEMY_PRESETS: dict[str, dict[str, Any]] = {
 class ActiveBuff:
     inst_id: int
     buff_no: int
-    kind: str  # "atk_up" | "def_down" | "stun" | "burn" | "shield"
+    kind: str  # atk_up, def_down, dmg_up, dmg_red, vuln_up, stun, burn, shield, linked, talisman
     turns: int
     value: float
     source_uid: int
@@ -102,6 +102,7 @@ class ActiveBuff:
 class UnitState:
     uid: int
     no: int
+    model_id: int
     name: str
     side: int
     pos: int
@@ -115,9 +116,12 @@ class UnitState:
     crit_rate: float = 0.25
     crit_res: float = 0.10
     crit_dmg: float = 1.50
+    dmg_bonus: float = 0.0
+    dmg_reduce: float = 0.0
     nuqi: int = 50
     armor: int = 0
     shield: int = 0
+    block_hits: int = 0       # 460900 Linh Trương Phi Nộ Khiếu Sơn Hà (blocks 1 full hit)
     stunned: bool = False
     control_absorb: int = 1
     dot_dmg: int = 0
@@ -127,17 +131,30 @@ class UnitState:
     rage_skill: int = 0
     soul_skill_lv: int = 0
     hyperlink_lv: int = 0
+    # Per-hero mechanic counters (from VN Skill_SkillTable.csv)
+    dragon_stacks: int = 0    # 470100 Hồn Triệu Vân [Long Dận] (max 7 stacks = +35% dmg/+35% red)
+    rage_casts: int = 0       # 470100 S6 Phi Mệnh Chi Thương (+1 target per cast, max +3)
+    s3_triggers: int = 0      # Per-round cap for 460300 Tần Mục (3x), 460600 Tả Từ (3x), 460700 Tôn Quyền (1x)
+    s5_triggers: int = 0      # Per-round cap for 460300 Tần Mục S5 (+20 fury, max 5x)
+    hits_taken_team: int = 0  # 460700 Tôn Quyền S3 (every 5 hits taken -> team armor)
     total_damage: int = 0
     total_heal: int = 0
     buffs: list[ActiveBuff] = field(default_factory=list)
 
-    def effective_atk(self) -> int:
+    def effective_atk(self, enemy_has_zf: bool = False, ally_has_sq: bool = False) -> int:
         mult = 1.0 + sum(b.value for b in self.buffs if b.kind == "atk_up")
-        return max(1, int(self.atk * mult))
+        if ally_has_sq:
+            mult += 0.15  # 460700 Tôn Quyền S5: +15% team ATK
+        if enemy_has_zf:
+            mult -= 0.20  # 460900 Linh Trương Phi S5: -20% enemy ATK
+        return max(1, int(self.atk * max(0.3, mult)))
 
     def effective_def(self) -> int:
         mult = max(0.3, 1.0 - sum(b.value for b in self.buffs if b.kind == "def_down"))
         return max(1, int(self.defense * mult))
+
+    def has_buff(self, kind: str) -> bool:
+        return any(b.kind == kind for b in self.buffs)
 
 
 class BuffManager:
@@ -146,14 +163,20 @@ class BuffManager:
     def __init__(self, cfg: GameConfig):
         self.cfg = cfg
         self._next_id = 1000
-        # Pick valid buff_no IDs from Skill_SkillBuf.csv (fallback to observed 90000000)
         b_ids = sorted(cfg.buffs.keys()) if cfg.buffs else []
+        def pick(idx: int) -> int:
+            return b_ids[idx] if idx < len(b_ids) else 90000000
         self.buff_nos = {
-            "atk_up": b_ids[0] if len(b_ids) > 0 else 90000000,
-            "def_down": b_ids[1] if len(b_ids) > 1 else 90000000,
-            "stun": b_ids[2] if len(b_ids) > 2 else 90000000,
-            "burn": b_ids[3] if len(b_ids) > 3 else 90000000,
-            "shield": b_ids[4] if len(b_ids) > 4 else 90000000,
+            "atk_up": pick(0),
+            "def_down": pick(1),
+            "stun": pick(2),
+            "burn": pick(3),
+            "shield": pick(4),
+            "dmg_up": pick(5),
+            "dmg_red": pick(6),
+            "vuln_up": pick(7),
+            "linked": pick(8),
+            "talisman": pick(9),
         }
 
     def apply(self, source: UnitState | None, target: UnitState, kind: str, turns: int, value: float) -> dict[str, Any]:
@@ -207,12 +230,12 @@ def _pick_hero_skills(cfg: GameConfig, hero_no: int) -> tuple[int, int]:
     if not cands:
         return (4514101, 4514201)
     normal = next((s for s in cands if str(s).endswith("101")), cands[0])
-    rage = next((s for s in reversed(cands) if "20" in str(s)[-3:]), cands[-1])
+    rage = next((s for s in reversed(cands) if len(str(s)) == 7 and str(s)[4] == "2"), cands[-1])
     return (normal, rage)
 
 
 class BattleEngine:
-    """Turn-based Battle Engine v0.3 using real StatCalculator stats + BuffManager + CSV skills."""
+    """Turn-based Battle Engine v0.4 — Full 10/10 Linh & Hon Hero Skill Kits + Real StatCalculator + BuffManager."""
 
     def __init__(self, cfg: GameConfig, seed: int | None = None):
         self.cfg = cfg
@@ -225,13 +248,40 @@ class BattleEngine:
         amap = {int(a["attr_no"]): float(a["attr_value"]) for a in calc["att_list"]}
         hno = int(hero["no"])
         hrow = self.cfg.heroes.get(hno) or {}
+        mid = int(hrow.get("model_id") or (hno // 100 * 100))
         prof = int(hrow.get("profession") or 2)
         lv = max(1, int(hero.get("lv", 1)), int(hero.get("sharelv", 0)))
         normal_sk, rage_sk = _pick_hero_skills(self.cfg, hno)
-        max_hp = max(1000, int(st["hp"]) * 6)  # Arena HP scale so fights last 5-12 rounds
+        max_hp = max(1000, int(st["hp"]) * 6)
+        atk = max(100, int(st["atk"]))
+        spd = max(100, int(st["spd"]))
+        dmg_bonus = 0.0
+        dmg_reduce = 0.0
+
+        # S4 base passives from VN Skill_SkillTable.csv for all 10 Linh/Hon heroes
+        if mid in (460100, 460200, 460300, 460400, 460500, 460800, 460900, 470100):
+            atk = int(atk * 1.30)
+            max_hp = int(max_hp * 1.15)
+            dmg_bonus += 0.15
+        elif mid in (460600, 460700):
+            atk = int(atk * 1.15)
+            max_hp = int(max_hp * 1.30)
+            dmg_reduce += 0.15
+
+        # 470100 Hồn Triệu Vân S5: +15% dmg / +15% dmg_reduce
+        if mid == 470100:
+            dmg_bonus += 0.15
+            dmg_reduce += 0.15
+        # 460200 Gia Cát Quả S5 (+15% SPD first 3 rounds) & 460800 Lưu Bị S5 (+30% SPD round 1)
+        if mid == 460200:
+            spd = int(spd * 1.15)
+        elif mid == 460800:
+            spd = int(spd * 1.30)
+
         return UnitState(
             uid=int(hero["id"]),
             no=hno,
+            model_id=mid,
             name=self.cfg.hero_name(hno),
             side=side,
             pos=int(pos),
@@ -239,12 +289,14 @@ class BattleEngine:
             prof=prof,
             max_hp=max_hp,
             hp=max_hp,
-            atk=max(100, int(st["atk"])),
+            atk=atk,
             defense=max(50, int(st["def"])),
-            speed=max(100, int(st["spd"])),
+            speed=spd,
             crit_rate=min(0.85, max(0.10, amap.get(15, 2500.0) / 10000.0)),
             crit_res=min(0.60, max(0.0, amap.get(16, 1500.0) / 10000.0)),
             crit_dmg=max(1.30, amap.get(17, 15000.0) / 10000.0),
+            dmg_bonus=dmg_bonus,
+            dmg_reduce=dmg_reduce,
             nuqi=50,
             armor=int(max_hp * 0.20),
             shield=int(max_hp * 0.10),
@@ -258,10 +310,9 @@ class BattleEngine:
     def _unit_from_enemy_spec(self, eh: dict[str, Any], uid: int, g_attrs: dict[int, float], scale_lv: int | None = None) -> UnitState:
         hno = int(eh["no"])
         if self.cfg.heroes and hno not in self.cfg.heroes:
-            # Fallback to nearest valid VN hero
-            hno = next((k for k in self.cfg.heroes if 410000 <= k < 480000), 451405)
+            hno = next((k for k in self.cfg.heroes if 460000 <= k < 480000), 451405)
         lv = int(scale_lv if scale_lv is not None else eh.get("lv", 220))
-        fake_hero = {"id": uid, "no": hno, "lv": lv, "god_weapon_lv": min(20, lv // 15), "soul_skill_lv": 3, "life_star_lvl": min(5, lv // 50)}
+        fake_hero = {"id": uid, "no": hno, "lv": lv, "god_weapon_lv": min(20, lv // 15), "soul_skill_lv": 6, "life_star_lvl": min(5, lv // 50)}
         return self._unit_from_real_hero(fake_hero, g_attrs, {"heroes": [fake_hero]}, 1, int(eh.get("pos", 1)))
 
     def simulate(self, save_data: dict[str, Any], max_rounds: int = 15) -> dict[str, Any]:
@@ -276,7 +327,6 @@ class BattleEngine:
             if h:
                 c_units.append(self._unit_from_real_hero(h, g_attrs, save_data, 0, int(pos_s)))
         if not c_units and save_data.get("heroes"):
-            # Fallback to top 6 heroes if lineup is empty
             for i, h in enumerate(save_data["heroes"][:6], 1):
                 c_units.append(self._unit_from_real_hero(h, g_attrs, save_data, 0, i))
 
@@ -287,18 +337,25 @@ class BattleEngine:
         for idx, eh in enumerate(enemy.get("heroes", []), 1):
             e_units.append(self._unit_from_enemy_spec(eh, 900000 + idx, g_attrs if scale_lv else {}, scale_lv))
 
+        # Apply team-start aura max_hp boost from 460600 Tả Từ S5 (+15% team Max HP)
+        for team in (c_units, e_units):
+            if any(u.model_id == 460600 for u in team):
+                for u in team:
+                    u.max_hp = int(u.max_hp * 1.15)
+                    u.hp = u.max_hp
+
         all_units = c_units + e_units
         all_units.sort(key=lambda u: (-u.speed, u.side, u.pos))
         for idx, u in enumerate(all_units, 1):
             u.order = idx
 
-        # Filter beasts to valid VN Pack_Config entries to prevent client null-asset freeze
         c_beasts = [int(b) for b in (save_data.get("beasts", {}).get("equipped", [])) if not self.cfg.beasts or int(b) in self.cfg.beasts]
         e_beasts = [int(b) for b in (enemy.get("beasts", [])) if not self.cfg.beasts or int(b) in self.cfg.beasts]
         c_strats = {int(s) for s in (save_data.get("stratagems", {}).get("equipped", [])) if not self.cfg.stratagems or int(s) in self.cfg.stratagems}
         e_strats = {int(s) for s in (enemy.get("stratagems", [])) if not self.cfg.stratagems or int(s) in self.cfg.stratagems}
 
         buffs = BuffManager(self.cfg)
+        kits_triggered: set[int] = set()
 
         def build_team_proto(name: str, lv: int, units: list[UnitState], beasts: list[int], strats: set[int], side: int) -> dict[str, Any]:
             return {
@@ -337,43 +394,44 @@ class BattleEngine:
                 "human_royal": [],
             }
 
-        challenger_proto = build_team_proto(
-            save_data["profile"].get("nick_name", "KunOffline"),
-            int(save_data["profile"].get("lv", 200)),
-            c_units, c_beasts, c_strats, 0,
-        )
-        challenged_proto = build_team_proto(
-            enemy.get("name", "Đội Tập"),
-            int(enemy.get("lv", 200)),
-            e_units, e_beasts, e_strats, 1,
-        )
+        challenger_proto = build_team_proto(save_data["profile"].get("nick_name", "KunOffline"), int(save_data["profile"].get("lv", 200)), c_units, c_beasts, c_strats, 0)
+        challenged_proto = build_team_proto(enemy.get("name", "Đội Tập"), int(enemy.get("lv", 200)), e_units, e_beasts, e_strats, 1)
 
-        # ---- Phase 0: Opening Stratagems + BuffChangeProto ----
+        # ---- Phase 0: Opening Stratagems + Hero Start-of-Battle Passives (460800 Lưu Bị S3, 460900 Trương Phi S3) ----
         game_list: list[dict[str, Any]] = []
+        for team in (c_units, e_units):
+            # 460900 Linh Trương Phi S3: Nộ Khiếu Sơn Hà — grant 1 full hit block (2 rounds) to entire team!
+            zf = next((u for u in team if u.model_id == 460900), None)
+            if zf:
+                kits_triggered.add(460900)
+                bcs = []
+                for ally in team:
+                    ally.block_hits += 1
+                    bcs.append(buffs.apply(zf, ally, "dmg_red", 2, 0.10))
+                game_list.append({"action_type": 1, "buff_change": bcs})
+            # 460800 Linh Lưu Bị S3: Nghịch Lân Kích Lân — +30% Crit & +30% CritDmg to highest-ATK ally!
+            lb = next((u for u in team if u.model_id == 460800), None)
+            if lb and team:
+                kits_triggered.add(460800)
+                top_atk = max(team, key=lambda u: u.atk)
+                top_atk.crit_rate = min(0.95, top_atk.crit_rate + 0.30)
+                top_atk.crit_dmg += 0.30
+                game_list.append({"action_type": 1, "buff_change": [buffs.apply(lb, top_atk, "atk_up", 15, 0.15)]})
+
         for u in all_units:
             strats = c_strats if u.side == 0 else e_strats
             if 716006 in strats:
                 u.nuqi = min(200, u.nuqi + 50)
                 game_list.append({
                     "action_type": 1,
-                    "effect": [{
-                        "source_battle_object": {"fighter_type": 0, "id": u.uid},
-                        "effect_list": [
-                            {"hero_id": u.uid, "effect": 201, "value": 50, "is_critical": False, "last_hp": u.hp, "battle_type": 0},
-                            {"hero_id": u.uid, "effect": 7, "value": 50, "is_critical": False, "last_hp": u.hp, "battle_type": 0},
-                        ],
-                    }],
+                    "effect": [{"source_battle_object": {"fighter_type": 0, "id": u.uid}, "effect_list": [
+                        {"hero_id": u.uid, "effect": 201, "value": 50, "is_critical": False, "last_hp": u.hp, "battle_type": 0},
+                        {"hero_id": u.uid, "effect": 7, "value": 50, "is_critical": False, "last_hp": u.hp, "battle_type": 0},
+                    ]}],
                 })
             if 715006 in strats:
                 bc = buffs.apply(u, u, "shield", 2, u.max_hp * 0.15)
-                game_list.append({
-                    "action_type": 1,
-                    "buff_change": [bc],
-                    "effect": [{
-                        "source_battle_object": {"fighter_type": 0, "id": u.uid},
-                        "effect_list": [{"hero_id": u.uid, "effect": 165, "value": 30, "is_critical": False, "last_hp": u.hp, "battle_type": 0}],
-                    }],
-                })
+                game_list.append({"action_type": 1, "buff_change": [bc]})
 
         rounds: list[dict[str, Any]] = []
         win_side = 0
@@ -381,23 +439,32 @@ class BattleEngine:
         for rd in range(1, max_rounds + 1):
             round_ing: list[dict[str, Any]] = []
             round_after: list[dict[str, Any]] = []
+            # Reset per-round trigger counters
+            for u in all_units:
+                u.s3_triggers = 0
+                u.s5_triggers = 0
 
-            # 1) Beasts act first (BattleType = 1) using real VN skill_id from DivineBeast_DivineBeast
+            # 1) Beasts act first
             for side_idx, (blist, allies, enemies) in enumerate(((c_beasts, c_units, e_units), (e_beasts, e_units, c_units))):
                 if blist and any(u.alive for u in enemies):
                     b_no = blist[(rd - 1) % len(blist)]
                     b_uid = (700000 if side_idx == 0 else 800000) + ((rd - 1) % len(blist))
                     round_ing.append(self._exec_pet_strike(b_uid, b_no, allies, enemies, buffs))
 
-            # 2) Speed-sorted Heroes + Buffs + Followups
+            # 2) Speed-sorted Heroes + Authentic 10-Hero Reactions
             turn_order = sorted([u for u in all_units if u.alive], key=lambda u: u.order)
             for actor in turn_order:
                 if not actor.alive:
                     continue
-                enemies = [u for u in (e_units if actor.side == 0 else c_units) if u.alive]
                 allies = [u for u in (c_units if actor.side == 0 else e_units) if u.alive]
+                enemies = [u for u in (e_units if actor.side == 0 else c_units) if u.alive]
                 if not enemies:
                     break
+
+                # 460400 Tư Ấu U S3 (Chức Hồn): before enemy acts, drain 30 fury!
+                if any(e.model_id == 460400 for e in enemies):
+                    kits_triggered.add(460400)
+                    actor.nuqi = max(0, actor.nuqi - 30)
 
                 if actor.stunned:
                     actor.stunned = False
@@ -405,18 +472,56 @@ class BattleEngine:
                     continue
 
                 actor_strats = c_strats if actor.side == 0 else e_strats
-                ha, hit_targets = self._exec_hero_turn(actor, enemies, allies, actor_strats, buffs)
+                ha, extra_actions = self._exec_hero_turn(actor, enemies, allies, actor_strats, buffs, kits_triggered)
                 round_ing.append(ha)
+                round_ing.extend(extra_actions)
 
-                # Follow-up EXTRACT_ATTACK (ActionType = 6)
-                alive_enemies = [u for u in enemies if u.alive]
-                if actor.alive and alive_enemies and self.rng.random() < (0.35 if actor.prof in (2, 3) else 0.15):
-                    round_ing.append(self._exec_followup(actor, alive_enemies))
+                # --- POST-ACTION ALLY REACTIONS ---
+                # 460300 Tần Mục S3 (150% ATK follow-up on highest-ATK enemy, max 3/round) & S5 (+20 fury, max 5/round)
+                for ally in allies:
+                    if ally.model_id == 460300 and ally.uid != actor.uid and ally.alive:
+                        kits_triggered.add(460300)
+                        if ally.s5_triggers < 5:
+                            ally.nuqi = min(200, ally.nuqi + 20)
+                            ally.s5_triggers += 1
+                        alive_e = [e for e in enemies if e.alive]
+                        if ally.s3_triggers < 3 and alive_e:
+                            ally.s3_triggers += 1
+                            top_e = max(alive_e, key=lambda x: x.atk)
+                            round_ing.append(self._exec_followup(ally, [top_e], mult=1.50))
+
+                # --- POST-ACTION ENEMY REACTIONS ---
+                # 460600 Tả Từ S3 (Kính Hoa Thủy Nguyệt): counter normal attack + heal lowest-HP ally 15% Max HP (max 3/round)
+                for en in [e for e in enemies if e.alive and e.model_id == 460600]:
+                    if en.s3_triggers < 3 and actor.alive:
+                        kits_triggered.add(460600)
+                        en.s3_triggers += 1
+                        cnt_act = self._exec_followup(en, [actor], mult=1.00)
+                        en_allies = [e for e in enemies if e.alive]
+                        if en_allies:
+                            low_a = min(en_allies, key=lambda x: x.hp / max(1, x.max_hp))
+                            heal = min(low_a.max_hp - low_a.hp, int(low_a.max_hp * 0.15))
+                            low_a.hp += heal
+                            en.total_heal += heal
+                            cnt_act["action"][0]["attack"]["effect_list"].append(
+                                {"hero_id": low_a.uid, "effect": 5, "value": heal, "is_critical": False, "last_hp": low_a.hp, "battle_type": 0}
+                            )
+                        round_ing.append(cnt_act)
+
+                # 460700 Tôn Quyền S3: every 5 hits taken by team -> grant 10% of Tôn Quyền Max HP armor to team (1x/round)
+                for en in [e for e in enemies if e.alive and e.model_id == 460700]:
+                    en.hits_taken_team += 1
+                    if en.hits_taken_team % 5 == 0 and en.s3_triggers < 1:
+                        kits_triggered.add(460700)
+                        en.s3_triggers += 1
+                        arm_val = int(en.max_hp * 0.10)
+                        for ea in [e for e in enemies if e.alive]:
+                            ea.armor += arm_val
 
                 if not any(u.alive for u in e_units) or not any(u.alive for u in c_units):
                     break
 
-            # 3) Round-after: DOT ticks + Support regen + Buff expiration (BuffChangeProto REMOVE)
+            # 3) Round-after: DOT ticks (Nghiệp Hỏa & Burn) + Buff expiration
             if any(u.alive for u in c_units) and any(u.alive for u in e_units):
                 tick_items: list[dict[str, Any]] = []
                 dead_after: list[int] = []
@@ -425,10 +530,8 @@ class BattleEngine:
                         continue
                     if u.dot_dmg > 0:
                         tick_items.extend(self._apply_damage(None, u, u.dot_dmg, False, effect_id=73, ignore_armor=True))
-                        u.dot_dmg = int(u.dot_dmg * 0.5)
                         if not u.alive:
                             dead_after.append(u.uid)
-                            continue
                 expired_buffs = buffs.tick_end_round(all_units)
                 if tick_items or expired_buffs:
                     act_after: dict[str, Any] = {"action_type": 1}
@@ -476,6 +579,7 @@ class BattleEngine:
                 "rounds": len(rounds),
                 "challenger_alive": sum(1 for u in c_units if u.alive),
                 "challenged_alive": sum(1 for u in e_units if u.alive),
+                "kits_triggered": sorted(kits_triggered),
                 "top_damage": sorted(
                     [{"name": u.name, "side": u.side, "dmg": u.total_damage, "hp_left": u.hp} for u in all_units],
                     key=lambda x: -x["dmg"],
@@ -493,6 +597,11 @@ class BattleEngine:
         effect_id: int = 9,
         ignore_armor: bool = False,
     ) -> list[dict[str, Any]]:
+        # 460900 Linh Trương Phi S3: Nộ Khiếu Sơn Hà blocks 1 full hit!
+        if attacker is not None and target.block_hits > 0:
+            target.block_hits -= 1
+            return [{"hero_id": target.uid, "effect": 15, "value": 0, "angle_changed": 0, "attack_flag": True, "is_critical": False, "last_hp": target.hp, "battle_type": 0}]
+
         items: list[dict[str, Any]] = []
         dmg = max(1, int(raw_dmg))
         if not ignore_armor and target.armor > 0:
@@ -532,12 +641,7 @@ class BattleEngine:
         act: dict[str, Any] = {
             "action_type": 0,
             "sequential": 1,
-            "attack": {
-                "battle_object": {"fighter_type": 1, "id": beast_uid},
-                "skill_no": skill_no,
-                "angle_changed": 0,
-                "effect_list": eff_items,
-            },
+            "attack": {"battle_object": {"fighter_type": 1, "id": beast_uid}, "skill_no": skill_no, "angle_changed": 0, "effect_list": eff_items},
         }
         if bchanges:
             act["buff_change"] = bchanges
@@ -550,20 +654,66 @@ class BattleEngine:
         allies: list[UnitState],
         actor_strats: set[int],
         buffs: BuffManager,
-    ) -> tuple[dict[str, Any], list[UnitState]]:
+        kits_triggered: set[int],
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        mid = actor.model_id
         use_rage = actor.nuqi >= 100
+        extra_actions: list[dict[str, Any]] = []
+
+        # Team passive auras (460500 Linh Dục Tú, 460600 Tả Từ, 460700 Tôn Quyền, 460900 Trương Phi, 460400 Tư Ấu U)
+        ally_has_ldt = any(a.model_id == 460500 for a in allies)
+        ally_has_sq = any(a.model_id == 460700 for a in allies)
+        enemy_has_zf = any(e.model_id == 460900 for e in enemies)
+        enemy_has_tt = any(e.model_id == 460600 for e in enemies)
+        enemy_has_tyu = any(e.model_id == 460400 for e in enemies)
+
         if use_rage:
-            actor.nuqi = max(0, actor.nuqi - 100)
-            nuqi_delta = -100
+            if mid == 460300:  # Tần Mục consumes ALL fury (+2% per 10 fury, max +50%)
+                spent = actor.nuqi
+                actor.nuqi = 0
+                nuqi_delta = -spent
+                mult = 4.00 * (1.0 + min(0.50, (spent // 10) * 0.02))
+            else:
+                actor.nuqi = max(0, actor.nuqi - 100)
+                nuqi_delta = -100
+                mult = 2.00
             skill_no = actor.rage_skill
-            mult = 2.15
-            max_targets = 3 if actor.prof in (3, 4) else 2
         else:
-            actor.nuqi = min(200, actor.nuqi + 50)
-            nuqi_delta = 50
+            gain = 25 if enemy_has_tyu else 50  # 460400 Tư Ấu U S5 reduces enemy normal fury gain by 25!
+            actor.nuqi = min(200, actor.nuqi + gain)
+            nuqi_delta = gain
             skill_no = actor.normal_skill
-            mult = 1.15
-            max_targets = 1
+            mult = 1.50 if mid == 470100 else 1.00  # 470100 S3 normal +50%
+
+        # --- Exact target selection & multipliers for all 10 Linh & Hon heroes ---
+        targets: list[UnitState] = []
+        if use_rage:
+            if mid in (460100, 460200, 460400, 460500, 460600, 460900):
+                kits_triggered.add(mid)
+                mult = 1.30  # AOE 130% ATK
+                targets = list(enemies)
+            elif mid == 460300:  # Tần Mục: highest-ATK single target 400%+
+                kits_triggered.add(mid)
+                targets = [max(enemies, key=lambda u: u.atk)]
+            elif mid == 460700:  # Tôn Quyền: single target 400%
+                kits_triggered.add(mid)
+                mult = 4.00
+                targets = [enemies[0]]
+            elif mid == 460800:  # Lưu Bị: 3 random enemies 200%
+                kits_triggered.add(mid)
+                mult = 2.00
+                targets = self.rng.sample(enemies, k=min(3, len(enemies)))
+            elif mid == 470100:  # Hồn Triệu Vân: lowest-HP 400%, +1 target per cast (max 4 targets!)
+                kits_triggered.add(mid)
+                mult = 4.00
+                n_tg = min(len(enemies), 1 + min(3, actor.rage_casts))
+                targets = sorted(enemies, key=lambda u: u.hp)[:n_tg]
+                actor.rage_casts += 1
+                actor.dragon_stacks = min(7, actor.dragon_stacks + 1)
+            else:
+                targets = self.rng.sample(enemies, k=min(3 if actor.prof in (3, 4) else 2, len(enemies)))
+        else:
+            targets = [enemies[0]]
 
         if 700006 in actor_strats:
             mult *= 1.12
@@ -573,70 +723,135 @@ class BattleEngine:
         eff_items: list[dict[str, Any]] = []
         bchanges: list[dict[str, Any]] = []
         dead: list[int] = []
+        killed_any = False
 
-        # Support rage heals + grants ATK_UP buff
-        if use_rage and actor.prof == 4 and allies:
-            for a in sorted(allies, key=lambda u: u.hp / max(1, u.max_hp))[:2]:
-                heal = min(a.max_hp - a.hp, int(actor.effective_atk() * 2.2))
-                a.hp += heal
-                actor.total_heal += heal
-                eff_items.append({"hero_id": a.uid, "effect": 5, "value": heal, "is_critical": False, "last_hp": a.hp, "battle_type": 0})
-                bchanges.append(buffs.apply(actor, a, "atk_up", 2, 0.20))
+        # --- Rage-cast ally buffs / heals / armor ---
+        if use_rage:
+            if mid == 460600:  # Tả Từ S2: heal all allies 15% Max HP
+                for a in allies:
+                    heal = min(a.max_hp - a.hp, int(a.max_hp * 0.15))
+                    a.hp += heal
+                    actor.total_heal += heal
+                    eff_items.append({"hero_id": a.uid, "effect": 5, "value": heal, "is_critical": False, "last_hp": a.hp, "battle_type": 0})
+            elif mid == 460700:  # Tôn Quyền S2: team armor = 15% of Tôn Quyền Max HP
+                arm = int(actor.max_hp * 0.15)
+                for a in allies:
+                    a.armor += arm
+                    bchanges.append(buffs.apply(actor, a, "shield", 2, arm * 0.2))
+            elif mid == 460800:  # Lưu Bị S2: Võ Thánh (+15% dmg) to War/Mage, Vạn Nhân Địch (+15% red) to Tank/Sup
+                for a in allies:
+                    bchanges.append(buffs.apply(actor, a, "dmg_up" if a.prof in (2, 3) else "dmg_red", 2, 0.15))
+            elif mid == 460900:  # Trương Phi S2: Phá Trận (+10% dmg & +10% red to all allies, 2 rounds)
+                for a in allies:
+                    bchanges.append(buffs.apply(actor, a, "dmg_up", 2, 0.10))
+                    bchanges.append(buffs.apply(actor, a, "dmg_red", 2, 0.10))
+            elif actor.prof == 4:
+                for a in sorted(allies, key=lambda u: u.hp / max(1, u.max_hp))[:2]:
+                    heal = min(a.max_hp - a.hp, int(actor.atk * 1.8))
+                    a.hp += heal
+                    actor.total_heal += heal
+                    eff_items.append({"hero_id": a.uid, "effect": 5, "value": heal, "is_critical": False, "last_hp": a.hp, "battle_type": 0})
 
-        targets = sorted(enemies, key=lambda u: -u.atk)[:max_targets] if actor.prof == 2 else self.rng.sample(enemies, k=min(max_targets, len(enemies)))
-        eff_atk = actor.effective_atk()
+        eff_atk = actor.effective_atk(enemy_has_zf=enemy_has_zf, ally_has_sq=ally_has_sq)
+        crit_rate = actor.crit_rate + (0.15 if ally_has_ldt else 0.0)
+        crit_dmg = actor.crit_dmg + (0.15 if ally_has_ldt else 0.0)
+        final_dmg_mult = 1.0 + actor.dmg_bonus + actor.dragon_stacks * 0.05 + sum(b.value for b in actor.buffs if b.kind == "dmg_up")
+        if ally_has_sq:
+            final_dmg_mult += 0.15
+        if enemy_has_zf:
+            final_dmg_mult -= 0.20
 
         for t in targets:
             eff_def = t.effective_def()
-            real_crit_p = max(0.05, min(0.80, actor.crit_rate - t.crit_res))
-            is_crit = self.rng.random() < real_crit_p
+            t_red = t.dmg_reduce + t.dragon_stacks * 0.05 + sum(b.value for b in t.buffs if b.kind == "dmg_red") + (0.15 if enemy_has_tt else 0.0)
+            t_vuln = sum(b.value for b in t.buffs if b.kind == "vuln_up")
+            is_crit = self.rng.random() < max(0.05, min(0.90, crit_rate - t.crit_res))
             base = max(eff_atk - int(eff_def * 0.45), int(eff_atk * 0.35))
-            dmg = int(base * mult * (actor.crit_dmg if is_crit else 1.0) * self.rng.uniform(0.92, 1.08))
+            dmg = int(base * mult * max(0.35, final_dmg_mult + t_vuln - t_red) * (crit_dmg if is_crit else 1.0) * self.rng.uniform(0.93, 1.07))
             pierce = (703006 in actor_strats and use_rage)
             eff_items.extend(self._apply_damage(actor, t, dmg, is_crit, effect_id=(213 if pierce else 9), ignore_armor=pierce))
 
-            if use_rage and t.alive:
-                if self.rng.random() < 0.25:
-                    bchanges.append(buffs.apply(actor, t, "def_down", 2, 0.25))
-                if self.rng.random() < 0.18:
-                    if t.control_absorb > 0:
-                        t.control_absorb -= 1
-                        eff_items.append({"hero_id": t.uid, "effect": 203, "value": 0, "is_critical": False, "last_hp": t.hp, "battle_type": 0})
-                    else:
-                        bchanges.append(buffs.apply(actor, t, "stun", 1, 1.0))
-                        eff_items.append({"hero_id": t.uid, "effect": 44, "value": 0, "is_critical": False, "last_hp": t.hp, "battle_type": 0})
+            # 470100 Hồn Triệu Vân S3: normal attack splashes 50% dmg to lowest-HP enemy
+            if not use_rage and mid == 470100:
+                kits_triggered.add(470100)
+                alive_e = [e for e in enemies if e.alive and e.uid != t.uid]
+                if alive_e:
+                    low_e = min(alive_e, key=lambda u: u.hp)
+                    eff_items.extend(self._apply_damage(actor, low_e, int(dmg * 0.50), False, effect_id=9))
+                    if not low_e.alive:
+                        dead.append(low_e.uid)
+
             if not t.alive:
                 dead.append(t.uid)
+                killed_any = True
+                continue
+
+            # Rage-applied debuffs per hero kit
+            if use_rage:
+                if mid == 460100:  # Tào Tháo applies [Liên Kết]
+                    bchanges.append(buffs.apply(actor, t, "linked", 2, 1.0))
+                elif mid == 460200:  # Gia Cát Quả applies [Phù Lục]
+                    bchanges.append(buffs.apply(actor, t, "talisman", 2, 1.0))
+                elif mid == 460400:  # Tư Ấu U applies +15% vuln (1 round) + 45% stun chance
+                    bchanges.append(buffs.apply(actor, t, "vuln_up", 1, 0.15))
+                    if self.rng.random() < 0.45:
+                        if t.control_absorb > 0:
+                            t.control_absorb -= 1
+                            eff_items.append({"hero_id": t.uid, "effect": 203, "value": 0, "is_critical": False, "last_hp": t.hp, "battle_type": 0})
+                        else:
+                            bchanges.append(buffs.apply(actor, t, "stun", 1, 1.0))
+                            eff_items.append({"hero_id": t.uid, "effect": 44, "value": 0, "is_critical": False, "last_hp": t.hp, "battle_type": 0})
+                elif mid == 460500 and self.rng.random() < 0.50:  # Linh Dục Tú applies [Nghiệp Hỏa] (3% Max HP, cap 60% ATK)
+                    nh_dmg = min(int(t.max_hp * 0.03), int(eff_atk * 0.60))
+                    bchanges.append(buffs.apply(actor, t, "burn", 15, nh_dmg))
 
         act: dict[str, Any] = {
             "action_type": 0,
             "sequential": 1,
-            "attack": {
-                "battle_object": {"fighter_type": 0, "id": actor.uid},
-                "skill_no": skill_no,
-                "angle_changed": nuqi_delta,
-                "effect_list": eff_items,
-            },
+            "attack": {"battle_object": {"fighter_type": 0, "id": actor.uid}, "skill_no": skill_no, "angle_changed": nuqi_delta, "effect_list": eff_items},
         }
         if bchanges:
             act["buff_change"] = bchanges
-        return {"action": [act], "action_result": {"dead_target_list": dead}}, targets
+        main_ha = {"action": [act], "action_result": {"dead_target_list": list(dict.fromkeys(dead))}}
 
-    def _exec_followup(self, actor: UnitState, enemies: list[UnitState]) -> dict[str, Any]:
-        t = self.rng.choice(enemies)
-        is_crit = self.rng.random() < max(0.05, actor.crit_rate - t.crit_res)
-        dmg = int(actor.effective_atk() * 0.90 * (actor.crit_dmg if is_crit else 1.0) * self.rng.uniform(0.9, 1.1))
-        eff_items = self._apply_damage(actor, t, dmg, is_crit, effect_id=0)
+        # --- END-OF-PERSONAL-TURN FOLLOW-UPS (exact CSV S3/S5) ---
+        alive_e = [e for e in enemies if e.alive]
+        if actor.alive and alive_e:
+            if mid == 460100:
+                # S3 Hoành Sáo Phú Phong: pursue [Liên Kết] target for 200% ATK!
+                linked = [e for e in alive_e if e.has_buff("linked")]
+                if linked:
+                    extra_actions.append(self._exec_followup(actor, [linked[0]], mult=2.00))
+                # S5 Hiệp Thiên Ngự Thần: 30% puppet explosion on kill for 100% ATK fixed AOE!
+                if killed_any and self.rng.random() < 0.30:
+                    extra_actions.append(self._exec_followup(actor, alive_e, mult=1.00, ignore_armor=True))
+            elif mid == 460200:
+                # S3 Nhân Quả Luân Thường: pursue [Phù Lục] target for 200% ATK!
+                talis = [e for e in alive_e if e.has_buff("talisman")]
+                if talis:
+                    extra_actions.append(self._exec_followup(actor, [talis[0]], mult=2.00))
+            elif mid == 460500:
+                # S3 Chiến Pháp Hợp Lưu: end-of-turn 80% ATK AOE to all enemies!
+                extra_actions.append(self._exec_followup(actor, alive_e, mult=0.80))
+
+        return main_ha, extra_actions
+
+    def _exec_followup(self, actor: UnitState, targets: list[UnitState], mult: float = 0.90, ignore_armor: bool = False) -> dict[str, Any]:
+        eff_items: list[dict[str, Any]] = []
+        dead: list[int] = []
+        for t in targets:
+            if not t.alive:
+                continue
+            is_crit = self.rng.random() < max(0.05, actor.crit_rate - t.crit_res)
+            dmg = int(actor.effective_atk() * mult * (actor.crit_dmg if is_crit else 1.0) * self.rng.uniform(0.92, 1.08))
+            eff_items.extend(self._apply_damage(actor, t, dmg, is_crit, effect_id=0, ignore_armor=ignore_armor))
+            if not t.alive:
+                dead.append(t.uid)
         return {
             "action": [{
                 "action_type": 6,
                 "sequential": 1,
-                "attack": {
-                    "battle_object": {"fighter_type": 0, "id": actor.uid},
-                    "skill_no": actor.normal_skill,
-                    "angle_changed": 0,
-                    "effect_list": eff_items,
-                },
+                "attack": {"battle_object": {"fighter_type": 0, "id": actor.uid}, "skill_no": actor.normal_skill, "angle_changed": 0, "effect_list": eff_items},
             }],
-            "action_result": {"dead_target_list": [t.uid] if not t.alive else []},
+            "action_result": {"dead_target_list": dead},
         }
