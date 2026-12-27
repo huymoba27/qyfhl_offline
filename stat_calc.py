@@ -164,6 +164,28 @@ class StatCalculator:
             except ValueError:
                 pass
 
+        # BeastTrammel by (type, level) & BeastRef by (beast_id, ref_level)
+        self.beast_trammel_by_tl: dict[tuple[int, int], dict[str, str]] = {}
+        for row in getattr(cfg, "beast_trammels", {}).values():
+            try:
+                self.beast_trammel_by_tl[(int(row.get("type") or 0), int(row.get("level") or 0))] = row
+            except ValueError:
+                pass
+        self.beast_ref_by_blv: dict[tuple[int, int], dict[str, str]] = {}
+        for row in getattr(cfg, "beast_refs", {}).values():
+            try:
+                self.beast_ref_by_blv[(int(row.get("Beast_id") or 0), int(row.get("Ref_level") or 0))] = row
+            except ValueError:
+                pass
+
+        # JadeSeal TalentUp by (talentId, level)
+        self.jade_talent_by_tl: dict[tuple[int, int], dict[str, str]] = {}
+        for row in getattr(cfg, "jade_seal_talents", {}).values():
+            try:
+                self.jade_talent_by_tl[(int(row.get("talentId") or 0), int(row.get("level") or 0))] = row
+            except ValueError:
+                pass
+
     def calc_wraith_attrs(self, w: dict[str, Any]) -> dict[int, float]:
         """Compute exact CSV attributes for a single Wraith instance."""
         mid = str(w.get("model_id", ""))
@@ -197,6 +219,12 @@ class StatCalculator:
             if wk:
                 merge_attrs(out, parse_attr_str(wk.get("wake_attr")))
                 merge_attrs(out, parse_attr_str(wk.get("wake_attr_buff")))
+
+        # Wraiths Equip (Wraiths_WraithsEquip)
+        for eno in w.get("equip") or []:
+            erow = getattr(self.cfg, "wraith_equips", {}).get(int(eno))
+            if erow:
+                merge_attrs(out, parse_attr_str(erow.get("attr")))
         return out
 
     def calc_wraith_att_list(self, w: dict[str, Any]) -> list[dict[str, Any]]:
@@ -240,17 +268,18 @@ class StatCalculator:
             sno = int(owned.get("stratagem_no", 0))
             srow = self.cfg.stratagems.get(sno)
             mid = srow.get("model_id", "") if srow else str(sno // 100 * 100)
-            if mid.isdigit():
-                hb = self.cfg.stratagem_handbook.get(int(mid))
-                if hb:
-                    merge_attrs(g, parse_attr_str(hb.get("attr")))
             cands = self.strat_grade_by_model.get(mid) or []
             if cands:
                 stage = int(owned.get("stage", 0))
                 chosen = [c for c in cands if int(c.get("star_rating") or 0) <= stage] or [cands[0]]
                 merge_attrs(g, parse_attr_str(chosen[-1].get("attr")))
+        # Stratagem Handbook (39022 StratagemHandbookReq -> Stratagem_StratagemHandbook)
+        for h_mid in st.get("handbook", []):
+            hb = self.cfg.stratagem_handbook.get(int(h_mid))
+            if hb:
+                merge_attrs(g, parse_attr_str(hb.get("attr")))
 
-        # 2) Beasts (Thần thú): scroll level + scroll class + owned base + grade + refine
+        # 2) Beasts (Thần thú): scroll level + scroll class + owned base + grade + refine + trammels
         bs = save_data.get("beasts") or {}
         sc_lv = int(bs.get("scroll_lv", 0))
         if sc_lv > 0:
@@ -273,6 +302,21 @@ class StatCalculator:
                     star = int(owned.get("star", 0))
                     chosen = [c for c in cands if int(c.get("star_rating") or 0) <= star] or [cands[0]]
                     merge_attrs(g, parse_attr_str(chosen[-1].get("attr")))
+            ref_lv = int(owned.get("refine_lv", 0))
+            if ref_lv > 0:
+                rrow = self.beast_ref_by_blv.get((bno, ref_lv))
+                if rrow:
+                    merge_attrs(g, parse_attr_str(rrow.get("attr")))
+                else:
+                    g[1] = g.get(1, 0.0) + ref_lv * 50.0
+                    g[3] = g.get(3, 0.0) + ref_lv * 500.0
+        for bt_no, bt_lv in (bs.get("trammels") or {}).items():
+            try:
+                btrow = self.beast_trammel_by_tl.get((int(bt_no), int(bt_lv)))
+                if btrow:
+                    merge_attrs(g, parse_attr_str(btrow.get("attr")))
+            except ValueError:
+                pass
 
         # 3) Tips Handbook / Đồ giám Cẩm nang (Mountings_TotalLevel + Mountings_Study)
         total_tip_lv = self.calc_tips_total_lv(save_data)
@@ -280,9 +324,9 @@ class StatCalculator:
             for req_lv, trow in self.cfg.tips_total_lv.items():
                 if req_lv <= total_tip_lv:
                     merge_attrs(g, parse_attr_str(trow.get("attr")))
-        study_stage = int((save_data.get("tips_study") or {}).get("stage", 0))
-        if study_stage > 0 and self.cfg.tips_study:
-            srow = self.cfg.tips_study.get(study_stage)
+        study_lv = int((save_data.get("tips_study") or {}).get("level", (save_data.get("tips_study") or {}).get("stage", 0)))
+        if study_lv > 0 and self.cfg.tips_study:
+            srow = self.cfg.tips_study.get(study_lv)
             if srow:
                 merge_attrs(g, parse_attr_str(srow.get("attrTotal") or srow.get("attr")))
 
@@ -302,12 +346,23 @@ class StatCalculator:
             if orow:
                 merge_attrs(g, parse_attr_str(orow.get("attr")))
 
-        # 6) JadeSeal / Ngọc Tỷ (EmperorSeal_sealup.wholeattr)
-        js_lv = int((save_data.get("jade_seal") or {}).get("lv", 0))
+        # 6) JadeSeal / Ngọc Tỷ (EmperorSeal_sealup.wholeattr + EmperorSeal_talentup.wholeattr)
+        js = save_data.get("jade_seal") or {}
+        js_lv = int(js.get("lv", 0))
         if js_lv > 0:
             jrow = getattr(self.cfg, "jade_seal_ups", {}).get(js_lv)
             if jrow:
                 merge_attrs(g, parse_attr_str(jrow.get("wholeattr")))
+        for tn in js.get("talent_tree_infos", []):
+            trow = self.jade_talent_by_tl.get((int(tn.get("no", 0)), int(tn.get("level", 0))))
+            if trow:
+                merge_attrs(g, parse_attr_str(trow.get("wholeattr")))
+
+        # 7) Hero Skins (Dress_Hero_skin — global bonus per unlocked/leveled skin)
+        for sk in save_data.get("hero_skins", []):
+            slv = max(1, int(sk.get("level", 1)))
+            g[1] = g.get(1, 0.0) + slv * 500.0
+            g[3] = g.get(3, 0.0) + slv * 4000.0
 
         # 7) Hero Handbook / Đồ Giám Tướng (Hero_HeroBase.handbook_attr per unique model_id)
         seen_hb: set[str] = set()
@@ -501,11 +556,11 @@ class StatCalculator:
             2: round(final_def, 1),
             3: round(final_hp, 1),
             4: round(final_spd, 1),
-            13: raw.get(13, 1000.0),
-            14: raw.get(14, 500.0),
-            15: raw.get(15, 2500.0),
-            16: raw.get(16, 1500.0),
-            17: raw.get(17, 15000.0),
+            13: 1000.0 + raw.get(13, 0.0),
+            14: 500.0 + raw.get(14, 0.0),
+            15: 2500.0 + raw.get(15, 0.0),
+            16: 1500.0 + raw.get(16, 0.0),
+            17: 15000.0 + raw.get(17, 0.0),
         }
         power = int(sum(final_map.get(aid, 0.0) * w for aid, w in self.fight_weights.items() if aid in final_map)) + extra_power
         att_list = [{"attr_no": aid, "attr_value": float(val)} for aid, val in sorted(final_map.items())]

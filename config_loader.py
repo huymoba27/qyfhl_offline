@@ -119,8 +119,12 @@ class GameConfig:
         self.stratagem_handbook: dict[int, dict[str, str]] = {}
         self.beast_grades: dict[int, dict[str, str]] = {}
         self.beast_refs: dict[int, dict[str, str]] = {}
+        self.beast_trammels: dict[int, dict[str, str]] = {}
         self.beast_scroll_class: dict[int, dict[str, str]] = {}
         self.beast_scroll_lv: dict[int, dict[str, str]] = {}
+        self.wraith_equips: dict[int, dict[str, str]] = {}
+        self.jade_seal_talents: dict[int, dict[str, str]] = {}
+        self.hero_skins: dict[int, dict[str, str]] = {}
         self.item_gifts: dict[int, dict[str, str]] = {}
         self.function_open: dict[int, dict[str, str]] = {}
         self.attributes: dict[int, dict[str, str]] = {}
@@ -149,6 +153,7 @@ class GameConfig:
             ("DivineBeast_DivineBeast", "id", "beasts"),
             ("DivineBeast_BeastGrade", "id", "beast_grades"),
             ("DivineBeast_BeastRef", "id", "beast_refs"),
+            ("DivineBeast_BeastTrammel", "id", "beast_trammels"),
             ("DivineBeast_ScrollClass", "class", "beast_scroll_class"),
             ("DivineBeast_ScrollLevel", "level", "beast_scroll_lv"),
             ("Wraiths_Wraiths", "id", "wraiths"),
@@ -156,6 +161,7 @@ class GameConfig:
             ("Item_WraithsPieces", "id", "wraith_pieces"),
             ("Wraiths_WraithsUpgrade", "id", "wraith_upgrades"),
             ("Wraiths_WraithsWake", "id", "wraith_wakes"),
+            ("Wraiths_WraithsEquip", "id", "wraith_equips"),
             ("Mountings_Mountings", "id", "tips"),
             ("Mountings_TotalLevel", "level", "tips_total_lv"),
             ("Mountings_Study", "stage", "tips_study"),
@@ -179,6 +185,8 @@ class GameConfig:
             ("Item_WarpathPieces", "id", "warpath_pieces"),
             ("Officia_officia", "id", "officials"),
             ("EmperorSeal_sealup", "level", "jade_seal_ups"),
+            ("EmperorSeal_talentup", "id", "jade_seal_talents"),
+            ("Dress_Hero_skin", "id", "hero_skins"),
             ("Antique_Antique", "id", "antiques"),
             ("Antique_Suit", "suit_id", "antique_suits"),
             ("Item_Gift", "id", "item_gifts"),

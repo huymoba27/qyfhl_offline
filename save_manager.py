@@ -423,6 +423,11 @@ class SaveManager:
             (2, 110242, 9999),    # Đá đột phá Ngọc Tỷ
             (2, 110033, 99999),   # Đá Thức Tỉnh Tướng
             (2, 110013, 999),     # Đá Reset Thức Tỉnh Tướng
+            # Trang Bị Yêu Linh (Wraiths_WraithsEquip — type=53) & Trang Phục Tướng (type=28)
+            (53, 5301000, 10),    # Hoa Tai Kim Cương (Yêu Linh)
+            (53, 5301001, 10),    # Hoa Tai Hắc Diệu Thạch (Yêu Linh)
+            (28, 280003, 5),      # Skin Võ Thánh Cơ Giáp
+            (28, 280004, 5),      # Skin Mị Thần Khống Hồn
         ]
         for pt, no, amt in pack:
             self.add_prop(pt, no, amt)
@@ -581,6 +586,19 @@ class SaveManager:
         return {
             "tip_list": tips,
             "total_lv": total_lv,
+        }
+
+    def build_tips_study_resp(self) -> dict[str, Any]:
+        ts = self.data.get("tips_study") or {"level": 0, "growth_rec": {}}
+        grec = {int(k): int(v) for k, v in (ts.get("growth_rec") or {}).items() if str(k).isdigit()}
+        return {"level": int(ts.get("level", ts.get("stage", 0))), "growth_rec": grec}
+
+    def build_hero_skin_query_resp(self, hero_id: int = 0) -> dict[str, Any]:
+        h = self.get_hero(hero_id) if hero_id else None
+        return {
+            "skin_list": copy.deepcopy(self.data.get("hero_skins", [])),
+            "hero_id": int(hero_id),
+            "wear_skin_no": int(h.get("skin_no", 0)) if h else 0,
         }
 
     def build_rune_info_resp(self) -> dict[str, Any]:
