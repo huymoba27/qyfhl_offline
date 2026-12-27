@@ -1,0 +1,1265 @@
+# c:/Users/nguyen/Downloads/Tales of Angels Mods/qyfhl_offline/server.py
+# Zero-dependency Local Offline WSS/WS Game Server (:18888) + Web GM/Editor API (:18889)
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import http.server
+import json
+import pathlib
+import socket
+import socketserver
+import struct
+import threading
+import time
+import urllib.parse
+import urllib.request
+from typing import Any
+
+from battle_engine import BattleEngine
+from config_loader import GameConfig
+from proto_codec import ProtoSchema
+from save_manager import SaveManager
+from stat_calc import StatCalculator
+
+BASE_DIR = pathlib.Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+WS_PORT = 18888
+HTTP_PORT = 18889
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+# ========================== RFC6455 WEBSOCKET SERVER ==========================
+
+def _recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("EOF")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def ws_recv_frame(sock: socket.socket) -> tuple[int, bytes]:
+    b1, b2 = _recv_exact(sock, 2)
+    opcode = b1 & 0x0F
+    masked = (b2 >> 7) & 1
+    length = b2 & 0x7F
+    if length == 126:
+        length = struct.unpack("!H", _recv_exact(sock, 2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", _recv_exact(sock, 8))[0]
+    mask = _recv_exact(sock, 4) if masked else None
+    payload = _recv_exact(sock, length)
+    if mask:
+        payload = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+    return opcode, payload
+
+
+def ws_send_frame(sock: socket.socket, opcode: int, data: bytes) -> None:
+    header = bytearray([0x80 | (opcode & 0x0F)])
+    n = len(data)
+    if n < 126:
+        header.append(n)
+    elif n < 65536:
+        header.append(126)
+        header.extend(struct.pack("!H", n))
+    else:
+        header.append(127)
+        header.extend(struct.pack("!Q", n))
+    sock.sendall(bytes(header) + data)
+
+
+# ========================== GAME PACKET ROUTER ==========================
+
+class OfflineGameRouter:
+    def __init__(self, schema: ProtoSchema, cfg: GameConfig, save: SaveManager):
+        self.schema = schema
+        self.cfg = cfg
+        self.save = save
+        self.stats = StatCalculator(cfg)
+        self.engine = BattleEngine(cfg)
+        self.recent_packets: list[dict[str, Any]] = []
+        self.lock = threading.Lock()
+        cleaned = self.save.sanitize_save(self.cfg)
+        if any(cleaned.values()):
+            print(f"[SANITIZE] Cleaned invalid save entries: {cleaned}")
+
+    def _log_pkt(self, direction: str, pid: int, name: str, size: int) -> None:
+        with self.lock:
+            self.recent_packets.append({
+                "ts": time.strftime("%H:%M:%S"),
+                "dir": direction,
+                "pid": pid,
+                "name": name,
+                "size": size,
+            })
+            if len(self.recent_packets) > 120:
+                self.recent_packets.pop(0)
+
+    def handle_frame(self, raw: bytes) -> list[bytes]:
+        self.save.reload_if_changed()
+        pid, send_time, code, req, _ = self.schema.decode_packet(raw)
+        mname = self.schema.msg_id_to_name.get(pid, f"Unknown_{pid}")
+        if pid != 112:
+            self._log_pkt("C->S", pid, mname, len(raw))
+        req = req or {}
+        replies: list[tuple[int, dict[str, Any]]] = []
+
+        if pid == 1:  # LoginReq -> LoginResp (2) with all FunctionOpen IDs marked seen (no popup spam!)
+            replies.append((2, self.save.build_login_resp(sorted(self.cfg.function_open.keys()))))
+        elif pid == 112:  # HeartBeatReq -> HeartBeatResp (113)
+            replies.append((113, {"time": int(time.time() * 1000)}))
+        elif pid == 13841:  # GetStationDataReq -> GetStationDataResp (13842)
+            role_id = int(self.save.data["profile"]["id"])
+            replies.append((13842, {
+                "building_list": [],
+                "prosperity": 100,
+                "station_role_id": role_id,
+                "task_chapter": 1,
+                "harvest_time": int(time.time()),
+                "worker_ext_cn": 2,
+            }))
+        elif pid == 257:  # FindAllHeroReq -> FindAllHeroResp (258)
+            replies.append((258, self.save.build_all_heroes_resp()))
+        elif pid == 259:  # HeroUpLvReq (id, up_to_lv) -> HeroUpLvResp (260: id, up_to_lv, before_lv)
+            hid = int(req.get("id", 0) or req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            before_lv = int(h.get("lv", 1)) if h else 1
+            up_to = int(req.get("up_to_lv", 0) or (before_lv + 1))
+            if up_to <= before_lv:
+                up_to = before_lv + 1
+            cost_changed = False
+            if h:
+                for lv_step in range(before_lv, up_to):
+                    urow = self.cfg.hero_upgrades.get(lv_step)
+                    if urow and self.save.consume_csv_cost(urow.get("consumes")):
+                        cost_changed = True
+                self.save.upgrade_hero(hid, lv=up_to)
+                # Sync any Soul/Linh hero linked to this normal hero
+                shid = int(h.get("soul_hero_id", 0) or 0)
+                if shid > 0:
+                    hs = self.save.get_hero(shid)
+                    if hs:
+                        hs["sharelv"] = up_to
+                        hs["lv"] = up_to
+                        self.save.save()
+            replies.append((260, {"id": hid, "up_to_lv": up_to, "before_lv": before_lv}))
+            if h:
+                upd = [h]
+                shid = int(h.get("soul_hero_id", 0) or 0)
+                if shid > 0 and self.save.get_hero(shid):
+                    upd.append(self.save.get_hero(shid))
+                replies.append((277, {"hero_list": upd}))
+                if cost_changed:
+                    replies.append((514, self.save.build_all_props_resp()))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 261:  # HeroUpToLevelReq (id, level) -> HeroUpToLevelResp (262: id, level)
+            hid = int(req.get("id", 0) or req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            cur_lv = int(h.get("lv", 1)) if h else 1
+            target_lv = int(req.get("level", 0) or req.get("lv", 0) or (cur_lv + 10))
+            cost_changed = False
+            if h:
+                for lv_step in range(cur_lv, max(cur_lv, target_lv)):
+                    urow = self.cfg.hero_upgrades.get(lv_step)
+                    if urow and self.save.consume_csv_cost(urow.get("consumes")):
+                        cost_changed = True
+                self.save.upgrade_hero(hid, lv=target_lv)
+                shid = int(h.get("soul_hero_id", 0) or 0)
+                if shid > 0:
+                    hs = self.save.get_hero(shid)
+                    if hs:
+                        hs["sharelv"] = target_lv
+                        hs["lv"] = target_lv
+                        self.save.save()
+            replies.append((262, {"id": hid, "level": target_lv}))
+            if h:
+                upd = [h]
+                shid = int(h.get("soul_hero_id", 0) or 0)
+                if shid > 0 and self.save.get_hero(shid):
+                    upd.append(self.save.get_hero(shid))
+                replies.append((277, {"hero_list": upd}))
+                if cost_changed:
+                    replies.append((514, self.save.build_all_props_resp()))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 263:  # HeroUpStarReq (id, first_pos, second_pos, third_pos, next_star) -> HeroUpStarResp (264)
+            hid = int(req.get("id", 0))
+            h = self.save.get_hero(hid)
+            old_no = int(h["no"]) if h else 0
+            upd = []
+            del_ids: list[int] = []
+            # Consume food hero UIDs & universal hero souls (type=27)
+            food_uids: list[int] = []
+            for pos_key in ("first_pos", "second_pos", "third_pos"):
+                cdata = req.get(pos_key) or {}
+                for u in (cdata.get("id_list") or []):
+                    if int(u) != hid:
+                        food_uids.append(int(u))
+                for cno in (cdata.get("consumes") or []):
+                    self.save.add_prop(27, int(cno), -1)
+            if food_uids:
+                del_ids = self.save.remove_heroes(food_uids)
+            if h:
+                hrow = self.cfg.heroes.get(old_no) or {}
+                nxt = int(hrow.get("next_id") or 0)
+                if nxt > 0:
+                    h["no"] = nxt
+                    upd.append(h)
+                    shid = int(h.get("soul_hero_id", 0) or 0)
+                    if shid > 0:
+                        hs = self.save.get_hero(shid)
+                        if hs:
+                            cand_no = (int(hs["no"]) // 100) * 100 + (nxt % 100)
+                            if cand_no in self.cfg.heroes:
+                                hs["no"] = cand_no
+                            upd.append(hs)
+                    self.save.save()
+            replies.append((264, {"id": hid, "old_hero_no": old_no}))
+            if del_ids:
+                replies.append((305, {"ids": del_ids}))
+            if upd:
+                replies.append((277, {"hero_list": upd}))
+                replies.append((514, self.save.build_all_props_resp()))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 292:  # HeroUpStarStageReq (id, stage) -> HeroUpStarStageResp (293)
+            hid = int(req.get("id", 0))
+            st_val = int(req.get("stage", 1))
+            h = self.save.get_hero(hid)
+            old_no = int(h["no"]) if h else 0
+            old_st = list(h.get("star_stage", [])) if h else []
+            if h:
+                if st_val not in h.setdefault("star_stage", []):
+                    h["star_stage"].append(st_val)
+                self.save.save()
+            replies.append((293, {"id": hid, "old_hero_no": old_no, "old_stage": old_st}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+        elif pid == 273:  # HeroLockReq -> HeroLockResp (274)
+            hid = int(req.get("id", 0) or req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            if h:
+                h["lock"] = not bool(h.get("lock", False))
+                self.save.save()
+            replies.append((274, {}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+        elif pid == 265:  # HeroResetReq -> HeroResetResp (272)
+            hid = int(req.get("id", 0) or req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            if h:
+                self.save.upgrade_hero(hid, lv=1)
+            replies.append((272, {}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+        elif pid == 314:  # HeroBoundSoulHeroReq -> HeroBoundSoulHeroResp (315) (Liên kết Hồn/Linh hưởng bậc + lv tướng thường)
+            hid = int(req.get("hero_id", 0))
+            shid = int(req.get("soul_hero_id", 0))
+            h_norm = self.save.get_hero(hid)
+            h_soul = self.save.get_hero(shid)
+            if h_soul and h_norm:
+                h_soul["linked_hero_id"] = hid
+                h_soul["sharelv"] = int(h_norm.get("lv", 1))
+                h_soul["lv"] = int(h_norm.get("lv", 1))
+                # Inherit star/tier suffix from normal hero (e.g. 440619 -> suffix 19 -> 460319)
+                star_suffix = int(h_norm["no"]) % 100
+                cand_no = (int(h_soul["no"]) // 100) * 100 + star_suffix
+                if cand_no in self.cfg.heroes:
+                    h_soul["no"] = cand_no
+                h_norm["soul_hero_id"] = shid
+                self.save.save()
+            replies.append((315, {"hero_id": hid, "soul_hero_id": shid}))
+            if h_soul and h_norm:
+                replies.append((277, {"hero_list": [h_norm, h_soul]}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+        elif pid == 316:  # HeroLiftSoulHeroReq -> HeroLiftSoulHeroResp (317) (Gỡ liên kết -> về LV 1, 5★ gốc)
+            hid = int(req.get("hero_id", 0))
+            shid = int(req.get("soul_hero_id", 0))
+            h_norm = self.save.get_hero(hid)
+            h_soul = self.save.get_hero(shid)
+            if h_soul:
+                h_soul["linked_hero_id"] = 0
+                h_soul["sharelv"] = 0
+                h_soul["lv"] = 1
+                base_no = (int(h_soul["no"]) // 100) * 100 + 5
+                if base_no in self.cfg.heroes:
+                    h_soul["no"] = base_no
+            if h_norm:
+                h_norm["soul_hero_id"] = 0
+            self.save.save()
+            replies.append((317, {"hero_id": hid, "soul_hero_id": shid}))
+            upd = [x for x in (h_norm, h_soul) if x]
+            if upd:
+                replies.append((277, {"hero_list": upd}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+        elif pid == 1057:  # HeroSpiritLinkReq -> HeroSpiritLinkResp (1058) (Liên kết Linh tướng)
+            hid = int(req.get("hero_id", 0))
+            main_id = int(req.get("main_link_hero_id", 0))
+            sec_id = int(req.get("secondary_link_hero_id", 0))
+            h = self.save.get_hero(hid)
+            hm = self.save.get_hero(main_id)
+            new_lv = int(hm.get("lv", 450)) if hm else (int(h.get("lv", 450)) if h else 450)
+            if h:
+                h["hyperlink_main_hero_id"] = main_id
+                h["hyperlink_secondary_hero_id"] = sec_id
+                h["lv"] = max(int(h.get("lv", 1)), new_lv)
+                self.save.save()
+            attr_resp = self.stats.build_hero_attr_login_resp(self.save.data)
+            ce = next((a["power"] for a in attr_resp["attribute_list"] if int(a["id"]) == hid), 0)
+            replies.append((1058, {"hero_id": hid, "main_link_hero_id": main_id, "secondary_link_hero_id": sec_id, "lv": new_lv, "ce": ce}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((5122, attr_resp))
+        elif pid == 1042:  # HeroSpiritUnlinkReq -> HeroSpiritUnlinkResp (1043)
+            hid = int(req.get("hero_id", 0))
+            uid_rm = int(req.get("unlink_hero_id", 0))
+            h = self.save.get_hero(hid)
+            if h:
+                if int(h.get("hyperlink_main_hero_id", 0)) == uid_rm:
+                    h["hyperlink_main_hero_id"] = 0
+                if int(h.get("hyperlink_secondary_hero_id", 0)) == uid_rm:
+                    h["hyperlink_secondary_hero_id"] = 0
+                self.save.save()
+            attr_resp = self.stats.build_hero_attr_login_resp(self.save.data)
+            ce = next((a["power"] for a in attr_resp["attribute_list"] if int(a["id"]) == hid), 0)
+            replies.append((1043, {
+                "hero_id": hid,
+                "main_link_hero_id": int(h.get("hyperlink_main_hero_id", 0)) if h else 0,
+                "secondary_link_hero_id": int(h.get("hyperlink_secondary_hero_id", 0)) if h else 0,
+                "lv": int(h.get("lv", 1)) if h else 1,
+                "ce": ce,
+            }))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((5122, attr_resp))
+        elif pid == 518:  # UseGiftBagReq -> UseGiftBagResp (519) (Mở rương tự chọn / ngẫu nhiên)
+            bag_no = int(req.get("gift_bag_no", 0))
+            use_num = max(1, int(req.get("use_num", 1)))
+            self.save.add_prop(5, bag_no, -use_num)
+            granted: list[dict[str, Any]] = []
+            grow = self.cfg.item_gifts.get(bag_no) or {}
+            content_entries: list[tuple[int, int, int]] = []
+            for part in str(grow.get("content") or "").split("#"):
+                seg = part.strip().split(":")
+                if len(seg) >= 3 and seg[0].isdigit() and seg[1].isdigit() and seg[2].isdigit():
+                    content_entries.append((int(seg[0]), int(seg[1]), int(seg[2])))
+            chosen = req.get("props") or []
+            if chosen:
+                by_no = {c[1]: c for c in content_entries}
+                for ch in chosen:
+                    pno = int(ch.get("prop_no", 0))
+                    cnt = max(1, int(ch.get("num", 1)))
+                    ce = by_no.get(pno)
+                    pt, amt = (ce[0], ce[2] * cnt) if ce else (6, 50 * cnt)
+                    self.save.add_prop(pt, pno, amt)
+                    granted.append({"type": pt, "no": pno, "num": amt})
+            elif content_entries:
+                pt, pno, amt = content_entries[0]
+                self.save.add_prop(pt, pno, amt * use_num)
+                granted.append({"type": pt, "no": pno, "num": amt * use_num})
+            self.save.save()
+            replies.append((519, {"props": granted}))
+            replies.append((514, self.save.build_all_props_resp()))
+        elif pid == 520:  # SynthesisHeroPieceReq -> SynthesisHeroPieceResp (521) (Ghép mảnh tướng)
+            granted_b: list[dict[str, Any]] = []
+            for item in (req.get("choose_piece") or []):
+                pno = int(item.get("no", 0))
+                amt = max(1, int(item.get("amount", 1)))
+                self.save.add_prop(6, pno, -50 * amt)
+                hero_no = pno + 5 if (pno + 5) in self.cfg.heroes else pno
+                for _ in range(amt):
+                    nh = self.save.add_hero(hero_no, lv=1, god_weapon_lv=0)
+                    granted_b.append({"type": 7, "no": hero_no, "num": 1, "id": [nh["id"]]})
+            self.save.save()
+            replies.append((521, {"base_data": granted_b}))
+            replies.append((514, self.save.build_all_props_resp()))
+            replies.append((258, self.save.build_all_heroes_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+        elif pid == 513:  # AllPropReq -> AllPropResp (514)
+            replies.append((514, self.save.build_all_props_resp()))
+        elif pid == 849:  # GetTipsInfoReq -> GetTipsInfoResp (850) (Cẩm nang gắn tướng)
+            replies.append((850, self.save.build_tips_info_resp(self.stats)))
+        elif pid == 855:  # TipsActiveReq (tips_no) -> TipsActiveResp (856)
+            tno = int(req.get("tips_no", 0))
+            tips = self.save.data.setdefault("tips", [])
+            entry = next((x for x in tips if int(x.get("no", 0)) == tno), None)
+            cost_changed = False
+            if not entry and tno > 0:
+                trow = self.cfg.tips.get(tno) or {}
+                if self.save.consume_csv_cost(trow.get("unlock")):
+                    cost_changed = True
+                entry = {"no": tno, "hero_id": []}
+                tips.append(entry)
+                self.save.save()
+            total_lv = self.stats.calc_tips_total_lv(self.save.data)
+            replies.append((856, {"tips_data": entry or {"no": tno, "hero_id": []}, "total_lv": total_lv}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 857:  # TipsUpStarReq (no, cost_data) -> TipsUpStarResp (858)
+            old_no = int(req.get("no", 0))
+            new_no = old_no + 1 if (not self.cfg.tips or (old_no + 1) in self.cfg.tips) else old_no
+            tips = self.save.data.setdefault("tips", [])
+            cost_changed = False
+            if new_no != old_no:
+                # Deduct CSV consume1/consume2/consume3 from target star row (new_no)
+                nrow = self.cfg.tips.get(new_no) or {}
+                for ck in ("consume1", "consume2", "consume3"):
+                    if self.save.consume_csv_cost(nrow.get(ck)):
+                        cost_changed = True
+                for x in tips:
+                    if int(x.get("no", 0)) == old_no:
+                        x["no"] = new_no
+                # Mirror on heroes and collect updated heroes for 277 push
+                upd_heroes = []
+                for h in self.save.data.get("heroes", []):
+                    tl = h.get("tips_no_list") or []
+                    if old_no in tl:
+                        h["tips_no_list"] = [new_no if int(v) == old_no else int(v) for v in tl]
+                        upd_heroes.append(h)
+                self.save.save()
+            else:
+                upd_heroes = []
+            total_lv = self.stats.calc_tips_total_lv(self.save.data)
+            replies.append((858, {"no": new_no, "old_no": old_no, "new_no": new_no, "total_lv": total_lv}))
+            if upd_heroes:
+                replies.append((277, {"hero_list": upd_heroes}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 853:  # TipsDressReq (no, hero_id, index) -> TipsDressResp (854)
+            tno = int(req.get("no", 0))
+            hid = int(req.get("hero_id", 0))
+            idx = max(0, int(req.get("index", 0)))
+            tips = self.save.data.setdefault("tips", [])
+            h = self.save.get_hero(hid)
+            old_tips_no = 0
+            if h and tno > 0:
+                tl = [int(v) for v in (h.get("tips_no_list") or [])]
+                # Pad positional slot array to at least 8 slots (0 = empty slot)
+                while len(tl) < max(8, idx + 1):
+                    tl.append(0)
+                old_tips_no = int(tl[idx])
+                # If this tip was already in another slot on the same hero, clear old slot
+                for i, v in enumerate(tl):
+                    if v == tno and i != idx:
+                        tl[i] = 0
+                tl[idx] = tno
+                h["tips_no_list"] = tl
+                # Update tip.hero_id membership
+                if old_tips_no and old_tips_no != tno:
+                    for x in tips:
+                        if int(x.get("no", 0)) == old_tips_no:
+                            x["hero_id"] = [u for u in (x.get("hero_id") or []) if int(u) != hid]
+                for x in tips:
+                    if int(x.get("no", 0)) == tno:
+                        if hid not in [int(u) for u in (x.get("hero_id") or [])]:
+                            x.setdefault("hero_id", []).append(hid)
+                self.save.save()
+            replies.append((854, {"no": tno, "hero_id": hid, "index": idx, "old_tips_no": old_tips_no, "old_hero_id": 0}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 851:  # TipsTakeOffReq (no, hero_id) -> TipsTakeOffResp (852)
+            tno = int(req.get("no", 0))
+            hid = int(req.get("hero_id", 0))
+            for x in self.save.data.get("tips", []):
+                if int(x.get("no", 0)) == tno:
+                    x["hero_id"] = [u for u in (x.get("hero_id") or []) if int(u) != hid]
+            h = self.save.get_hero(hid)
+            if h:
+                tl = [int(v) for v in (h.get("tips_no_list") or [])]
+                h["tips_no_list"] = [0 if v == tno else v for v in tl]
+            self.save.save()
+            replies.append((852, {"no": tno, "hero_id": hid}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 859:  # TipsOneKeyTakeOffReq (hero_id) -> TipsOneKeyTakeOffResp (860)
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            for x in self.save.data.get("tips", []):
+                x["hero_id"] = [u for u in (x.get("hero_id") or []) if int(u) != hid]
+            if h:
+                h["tips_no_list"] = [0] * 8
+                self.save.save()
+            replies.append((860, {"hero_id": hid}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid in (1537, 1558):  # GetLineupInfoReq / GetAllLineupInfoReq
+            if pid == 1537:
+                ltype = int(req.get("type", 1) or 1)
+                replies.append((1538, {"data": self.save.build_lineup_info(ltype)}))
+            else:
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 1539:  # SaveLineupReq (type, lineup_info[{lineup_id, hero_id}], array_id, beast_list, stratagem_no) -> SaveLineupResp (1540: {data})
+            ltype = int(req.get("type", 1) or 1)
+            items = req.get("lineup_info") or []
+            pos_dict = {}
+            for it in items:
+                lid = int(it.get("lineup_id", 0) or it.get("pos", 0))
+                hid = int(it.get("hero_id", 0))
+                if lid > 0 and hid > 0:
+                    pos_dict[str(lid)] = hid
+            self.save.set_lineup_positions(pos_dict, lineup_type=ltype, array_id=req.get("array_id"))
+            if req.get("beast_list"):
+                self.save.set_equipped_beasts([int(x) for x in req["beast_list"]])
+            if req.get("stratagem_no"):
+                self.save.set_equipped_stratagems([int(x) for x in req["stratagem_no"]])
+            attr_resp = self.stats.build_hero_attr_login_resp(self.save.data)
+            info = self.save.build_lineup_info(ltype)
+            replies.append((1540, {"data": info}))
+            replies.append((1559, self.save.build_lineup_resp()))
+            replies.append((5122, attr_resp))
+        elif pid == 1541:  # DownAllLineupReq (hero_id) -> DownAllLineupResp (1542)
+            hid = int(req.get("hero_id", 0))
+            pos = (self.save.data.get("lineup") or {}).get("positions") or {}
+            for k in list(pos.keys()):
+                if int(pos[k]) == hid:
+                    del pos[k]
+            for lu in (self.save.data.get("lineups_by_type") or {}).values():
+                lp = lu.get("positions") or {}
+                for k in list(lp.keys()):
+                    if int(lp[k]) == hid:
+                        del lp[k]
+            self.save.save()
+            replies.append((1542, {"hero_id": hid}))
+            replies.append((1559, self.save.build_lineup_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+        elif pid == 2051:  # WearWeaponReq (hero_id, weapon_no) -> WearWeaponResp (2052)
+            hid = int(req.get("hero_id", 0))
+            wno = int(req.get("weapon_no", 0))
+            h = self.save.get_hero(hid)
+            old_wno = 0
+            if h and wno > 0 and (not self.cfg.equips or wno in self.cfg.equips):
+                part = int((self.cfg.equips.get(wno) or {}).get("part_of_body") or 0)
+                wl = list(h.get("weapon_list") or [])
+                if part > 0:
+                    for ex in list(wl):
+                        ex_part = int((self.cfg.equips.get(int(ex)) or {}).get("part_of_body") or 0)
+                        if ex_part == part:
+                            old_wno = int(ex)
+                            wl.remove(ex)
+                            self.save.add_prop(8, old_wno, 1)
+                            break
+                if wno not in wl:
+                    wl.append(wno)
+                    self.save.add_prop(8, wno, -1)
+                h["weapon_list"] = wl[:4]
+                self.save.save()
+            replies.append((2052, {"hero_id": hid, "weapon_replace": {"new_weapon_no": wno, "old_weapon_no": old_wno}}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((514, self.save.build_all_props_resp()))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 2053:  # TakeOffWeaponReq (hero_id, weapon_no) -> TakeOffWeaponResp (2054)
+            hid = int(req.get("hero_id", 0))
+            wno = int(req.get("weapon_no", 0))
+            h = self.save.get_hero(hid)
+            if h and wno > 0:
+                wl = [int(x) for x in (h.get("weapon_list") or [])]
+                if wno in wl:
+                    wl.remove(wno)
+                    h["weapon_list"] = wl
+                    self.save.add_prop(8, wno, 1)
+                    self.save.save()
+            replies.append((2054, {"hero_id": hid, "weapon_no": wno}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((514, self.save.build_all_props_resp()))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 2055:  # OneKeyWearWeaponReq (hero_id) -> OneKeyWearWeaponResp (2056)
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            replaces: list[dict[str, int]] = []
+            if h:
+                wl = [int(x) for x in (h.get("weapon_list") or [])]
+                worn_by_part: dict[int, int] = {}
+                for ex in wl:
+                    p = int((self.cfg.equips.get(ex) or {}).get("part_of_body") or 0)
+                    if p > 0:
+                        worn_by_part[p] = ex
+                # Find best equip in bag per part_of_body (1..4)
+                best_in_bag: dict[int, tuple[int, int]] = {}
+                for pr in self.save.data.get("props", []):
+                    if int(pr.get("type", 0)) == 8 and int(pr.get("num", 0)) > 0:
+                        eno = int(pr.get("no", 0))
+                        erow = self.cfg.equips.get(eno)
+                        if not erow:
+                            continue
+                        p = int(erow.get("part_of_body") or 0)
+                        sc = int(erow.get("score") or 0)
+                        if p > 0 and (p not in best_in_bag or sc > best_in_bag[p][0]):
+                            best_in_bag[p] = (sc, eno)
+                for p in (1, 2, 3, 4):
+                    if p not in best_in_bag:
+                        continue
+                    best_sc, best_no = best_in_bag[p]
+                    cur_no = worn_by_part.get(p, 0)
+                    cur_sc = int((self.cfg.equips.get(cur_no) or {}).get("score") or -1) if cur_no else -1
+                    if best_sc > cur_sc:
+                        if cur_no:
+                            if cur_no in wl:
+                                wl.remove(cur_no)
+                            self.save.add_prop(8, cur_no, 1)
+                        wl.append(best_no)
+                        self.save.add_prop(8, best_no, -1)
+                        replaces.append({"new_weapon_no": best_no, "old_weapon_no": cur_no})
+                h["weapon_list"] = wl[:4]
+                self.save.save()
+            replies.append((2056, {"hero_id": hid, "weapon_replace_list": replaces}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((514, self.save.build_all_props_resp()))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 2057:  # OneKeyTakeOffWeaponReq (hero_id) -> OneKeyTakeOffWeaponResp (2064)
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            removed_nos: list[int] = []
+            if h:
+                removed_nos = [int(x) for x in (h.get("weapon_list") or [])]
+                for eno in removed_nos:
+                    self.save.add_prop(8, eno, 1)
+                h["weapon_list"] = []
+                self.save.save()
+            replies.append((2064, {"hero_id": hid, "weapon_no_list": removed_nos}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((514, self.save.build_all_props_resp()))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 2065:  # SnatchWeaponReq (source_hero_id, target_hero_id, weapon_no) -> SnatchWeaponResp (2066)
+            src_id = int(req.get("source_hero_id", 0))
+            dst_id = int(req.get("target_hero_id", 0))
+            wno = int(req.get("weapon_no", 0))
+            hs = self.save.get_hero(src_id)
+            hd = self.save.get_hero(dst_id)
+            old_wno = 0
+            if hs and hd and wno > 0:
+                if wno in (hs.get("weapon_list") or []):
+                    hs["weapon_list"].remove(wno)
+                part = int((self.cfg.equips.get(wno) or {}).get("part_of_body") or 0)
+                dwl = list(hd.get("weapon_list") or [])
+                if part > 0:
+                    for ex in list(dwl):
+                        if int((self.cfg.equips.get(int(ex)) or {}).get("part_of_body") or 0) == part:
+                            old_wno = int(ex)
+                            dwl.remove(ex)
+                            self.save.add_prop(8, old_wno, 1)
+                            break
+                dwl.append(wno)
+                hd["weapon_list"] = dwl[:4]
+                self.save.save()
+            replies.append((2066, {"source_hero_id": src_id, "target_hero_id": dst_id, "weapon_no": wno, "weapon_replace": {"new_weapon_no": wno, "old_weapon_no": old_wno}}))
+            upd_h = [x for x in (hs, hd) if x]
+            if upd_h:
+                replies.append((277, {"hero_list": upd_h}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 12545:  # UnlockGodWeaponReq (hero_id) -> UnlockGodWeaponResp (12546)
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            new_lv = 1
+            if h:
+                hrow = self.cfg.heroes.get(int(h["no"])) or {}
+                gw_row = self.stats.god_weapon_by_hero.get(str(hrow.get("model_id") or ""))
+                if gw_row:
+                    self.save.consume_csv_cost(gw_row.get("unlock"))
+                h["god_weapon_lv"] = max(1, int(h.get("god_weapon_lv", 0)))
+                new_lv = h["god_weapon_lv"]
+                self.save.save()
+            replies.append((12546, {"lv": new_lv, "hero_id": hid}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                if not self.save.is_free_cost():
+                    replies.append((514, self.save.build_all_props_resp()))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 12547:  # GodWeaponUpLvReq (hero_id) -> GodWeaponUpLvResp (12548)
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            new_lv = 1
+            if h:
+                cur_lv = int(h.get("god_weapon_lv", 0))
+                hrow = self.cfg.heroes.get(int(h["no"])) or {}
+                prof = int(hrow.get("profession") or 1)
+                urow = self.stats.god_weapon_upg_by_plv.get((prof, cur_lv))
+                if urow:
+                    self.save.consume_csv_cost(urow.get("consume"))
+                new_lv = min(40, cur_lv + 1)
+                h["god_weapon_lv"] = new_lv
+                self.save.save()
+            replies.append((12548, {"lv": new_lv}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                if not self.save.is_free_cost():
+                    replies.append((514, self.save.build_all_props_resp()))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 12549:  # GodWeaponResetReq (hero_id) -> GodWeaponResetResp (12550)
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            if h:
+                h["god_weapon_lv"] = 0
+                self.save.save()
+            replies.append((12550, {"hero_id": hid, "pay_back_list": []}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 39008:  # StratagemInfoReq -> StratagemInfoResp (39009)
+            replies.append((39009, self.save.build_stratagem_info_resp()))
+        elif pid == 39010:  # StratagemUnlockReq (stratagem_no) -> StratagemUnlockResp (39011)
+            sno = int(req.get("stratagem_no", 0))
+            cost_changed = False
+            if sno:
+                owned = self.save.data.setdefault("stratagems", {}).setdefault("owned", [])
+                if not any(int(x.get("stratagem_no", 0)) == sno for x in owned):
+                    srow = self.cfg.stratagems.get(sno) or {}
+                    if self.save.consume_csv_cost(srow.get("unlock_cost")):
+                        cost_changed = True
+                    owned.append({"stratagem_no": sno, "model_id": sno // 100, "stage": 0})
+                    self.save.save()
+            replies.append((39011, {"stratagem_no": sno}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((39009, self.save.build_stratagem_info_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 39014:  # StratagemChangeLineUpReq (fight_stratagem_no, line_up_type) -> 39015
+            nos = [int(x) for x in (req.get("fight_stratagem_no") or req.get("stratagem_no") or [])]
+            ltype = int(req.get("line_up_type", 1))
+            self.save.set_equipped_stratagems(nos)
+            replies.append((39015, {"fight_stratagem_no": nos, "line_up_type": ltype}))
+            replies.append((39009, self.save.build_stratagem_info_resp()))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid in (39016, 39018, 39020):  # StratagemUpLv / UpGrade / UpStar (exact Resp fields + CSV cost)
+            st = self.save.data.setdefault("stratagems", {})
+            resp_body: dict[str, Any] = {}
+            cost_changed = False
+            if pid == 39016:
+                cur_lv = int(st.get("lv", 1))
+                brow = self.cfg.stratagem_bookshelf_lv.get(cur_lv + 1) or self.cfg.stratagem_bookshelf_lv.get(cur_lv) or {}
+                if self.save.consume_csv_cost(brow.get("cost")):
+                    cost_changed = True
+                st["lv"] = cur_lv + 1
+                resp_body = {"lv": st["lv"]}
+            elif pid == 39018:
+                cur_g = int(st.get("grade", 1))
+                grow = self.cfg.stratagem_bookshelf.get(cur_g) or {}
+                if self.save.consume_csv_cost(grow.get("cost")):
+                    cost_changed = True
+                st["grade"] = cur_g + 1
+                resp_body = {"grade": st["grade"]}
+            elif pid == 39020:
+                sno = int(req.get("stratagem_no", 0))
+                new_stage = 1
+                for x in st.get("owned", []):
+                    if int(x.get("stratagem_no", 0)) == sno:
+                        cur_st = int(x.get("stage", 0))
+                        srow = self.cfg.stratagems.get(sno) or {}
+                        mid = srow.get("model_id", "")
+                        for gr in self.stats.strat_grade_by_model.get(mid, []):
+                            if int(gr.get("star_rating") or 0) == cur_st:
+                                if self.save.consume_csv_cost(gr.get("cost")):
+                                    cost_changed = True
+                                break
+                        x["stage"] = cur_st + 1
+                        new_stage = x["stage"]
+                resp_body = {"stratagem_no": sno, "stage": new_stage}
+            self.save.save()
+            replies.append((pid + 1, resp_body))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((39009, self.save.build_stratagem_info_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 12801:  # BeastInfoReq -> BeastInfoResp (12802)
+            replies.append((12802, self.save.build_beast_info_resp()))
+        elif pid in (12803, 12805, 12819):  # BeastScrollUpLv / UpGrade / BeastUpStar (exact Resp fields + CSV cost)
+            bs = self.save.data.setdefault("beasts", {})
+            resp_body = {}
+            cost_changed = False
+            if pid == 12803:
+                cur_lv = int(bs.get("scroll_lv", 1))
+                srow = self.cfg.beast_scroll_lv.get(cur_lv + 1) or self.cfg.beast_scroll_lv.get(cur_lv) or {}
+                if self.save.consume_csv_cost(srow.get("cost")):
+                    cost_changed = True
+                bs["scroll_lv"] = cur_lv + 1
+                resp_body = {"lv": bs["scroll_lv"]}
+            elif pid == 12805:
+                cur_g = int(bs.get("scroll_grade", 1))
+                grow = self.cfg.beast_scroll_class.get(cur_g) or {}
+                if self.save.consume_csv_cost(grow.get("cost")):
+                    cost_changed = True
+                bs["scroll_grade"] = cur_g + 1
+                resp_body = {"grade": bs["scroll_grade"]}
+            elif pid == 12819:
+                bno = int(req.get("no", 0) or req.get("beast_no", 0))
+                star, stage = 1, 1
+                for x in bs.get("owned", []):
+                    if int(x.get("no", 0)) == bno:
+                        cur_st = int(x.get("star", 0))
+                        brow = self.cfg.beasts.get(bno) or {}
+                        mid = brow.get("model_id", "")
+                        deducted = False
+                        for gr in self.stats.beast_grade_by_model.get(mid, []):
+                            if int(gr.get("star_rating") or 0) == cur_st:
+                                if self.save.consume_csv_cost(gr.get("cost")):
+                                    cost_changed = True
+                                deducted = True
+                                break
+                        if not deducted and self.save.consume_csv_cost(brow.get("cost")):
+                            cost_changed = True
+                        x["star"] = cur_st + 1
+                        star = x["star"]
+                        stage = int(x.get("stage", 1))
+                resp_body = {"no": bno, "star": star, "stage": stage}
+            self.save.save()
+            replies.append((pid + 1, resp_body))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((12802, self.save.build_beast_info_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 12807:  # BeastChangeLineUpReq (fight_beast, line_up_type) -> 12808
+            nos = [int(x) for x in (req.get("fight_beast") or req.get("beast_list") or req.get("beast_no") or [])]
+            ltype = int(req.get("line_up_type", 1))
+            self.save.set_equipped_beasts(nos)
+            replies.append((12808, {"fight_beast": nos, "line_up_type": ltype}))
+            replies.append((12802, self.save.build_beast_info_resp()))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 12821:  # BeastComposeReq (no) -> BeastComposeResp (12822)
+            bno = int(req.get("no", 0))
+            cost_changed = False
+            if bno:
+                owned = self.save.data.setdefault("beasts", {}).setdefault("owned", [])
+                if not any(int(x.get("no", 0)) == bno for x in owned):
+                    brow = self.cfg.beasts.get(bno) or {}
+                    if self.save.consume_csv_cost(brow.get("unlock_cost")):
+                        cost_changed = True
+                    owned.append({"no": bno, "star": 0, "stage": 1, "resonance_no": 0, "refine_lv": 0})
+                    self.save.save()
+            replies.append((12822, {"no": bno}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((12802, self.save.build_beast_info_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 5980:  # HumanRoyalInfoReq -> HumanRoyalInfoResp (5981)
+            replies.append((5981, self.save.build_human_royal_info_resp()))
+        elif pid == 35073:  # WraithsActivateReq (pieces_no) -> WraithsActivateResp (35074)
+            pno = int(req.get("pieces_no", 0))
+            # Resolve model_id via Item_WraithsPieces or Wraiths_Wraiths (validate against Pack_Config!)
+            mid = pno
+            prow = self.cfg.wraith_pieces.get(pno)
+            if prow and str(prow.get("wraiths_id", "")).isdigit():
+                wrow0 = self.cfg.wraiths.get(int(prow["wraiths_id"]))
+                if wrow0 and str(wrow0.get("model_id", "")).isdigit():
+                    mid = int(wrow0["model_id"])
+            if self.cfg.valid_wraith_models and mid not in self.cfg.valid_wraith_models:
+                # Reject unknown/non-VN wraith ID to prevent client null-config freeze
+                replies.append((35074, {}))
+            else:
+                if prow and not self.save.is_free_cost():
+                    ccnt = int(prow.get("compose_count") or 100)
+                    self.save.add_prop(52, pno, -ccnt)
+                existing = next((x for x in self.save.data.get("wraiths", []) if int(x.get("model_id", 0)) == mid), None)
+                if existing:
+                    w_new = existing
+                else:
+                    w_new = {"id": self.save.alloc_uid(), "model_id": mid, "level": 1, "star": 0, "awake_level": 0, "equip": [], "hero": []}
+                    self.save.data.setdefault("wraiths", []).append(w_new)
+                self.save.save()
+                wlist = self.save.build_wraiths_list_resp(self.stats)["wraiths_info"]
+                w_proto = next((x for x in wlist if int(x["id"]) == int(w_new["id"])), None)
+                replies.append((35074, {"wraiths_info": w_proto} if w_proto else {}))
+                if not self.save.is_free_cost():
+                    replies.append((514, self.save.build_all_props_resp()))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 35081:  # WraithsListReq -> WraithsListResp (35082)
+            replies.append((35082, self.save.build_wraiths_list_resp(self.stats)))
+        elif pid == 35083:  # WraithsUpLineReq (wraiths_id, hero_id[]) -> WraithsUpLineResp (35084) (Đeo Yêu linh lên tướng)
+            wid = int(req.get("wraiths_id", 0))
+            hids = [int(x) for x in (req.get("hero_id") or [])]
+            for w in self.save.data.get("wraiths", []):
+                if int(w.get("id", 0)) == wid:
+                    w["hero"] = hids
+            # Mirror on HeroBaseData.wraiths_list
+            upd_heroes = []
+            for h in self.save.data.get("heroes", []):
+                wl = [int(x) for x in (h.get("wraiths_list") or []) if int(x) != wid]
+                if int(h["id"]) in hids:
+                    wl.append(wid)
+                if wl != h.get("wraiths_list"):
+                    h["wraiths_list"] = wl
+                    upd_heroes.append(h)
+            self.save.save()
+            wlist = self.save.build_wraiths_list_resp(self.stats)["wraiths_info"]
+            w_proto = next((x for x in wlist if int(x["id"]) == wid), None)
+            replies.append((35084, {"wraiths_info": w_proto} if w_proto else {}))
+            if upd_heroes:
+                replies.append((277, {"hero_list": upd_heroes}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid in (35075, 35077, 35079):  # WraithsUpLv / UpStar / Awake -> returns WraithsInfo
+            wid = int(req.get("id", 0) or req.get("wraiths_id", 0))
+            for w in self.save.data.get("wraiths", []):
+                if int(w.get("id", 0)) == wid:
+                    mid_s = str(w.get("model_id", ""))
+                    q = self.stats.wraith_quality_by_model.get(mid_s, 3)
+                    if pid == 35075:
+                        cur_lv = int(w.get("level", 1))
+                        urow = self.stats.wraith_upg_by_qlv.get((q, cur_lv))
+                        if urow:
+                            self.save.consume_csv_cost(urow.get("consumes"))
+                        w["level"] = cur_lv + 1
+                    elif pid == 35077:
+                        cur_st = int(w.get("star", 0))
+                        wrow = self.stats.wraith_by_model_star.get((mid_s, cur_st))
+                        if wrow:
+                            self.save.consume_csv_cost(wrow.get("cost"))
+                        w["star"] = cur_st + 1
+                    elif pid == 35079:
+                        next_aw = int(w.get("awake_level", 0)) + 1
+                        wk = self.stats.wraith_wake_by_mlv.get((mid_s, next_aw))
+                        if wk:
+                            self.save.consume_csv_cost(wk.get("wake_cost"))
+                        w["awake_level"] = next_aw
+            self.save.save()
+            wlist = self.save.build_wraiths_list_resp(self.stats)["wraiths_info"]
+            w_proto = next((x for x in wlist if int(x["id"]) == wid), None)
+            replies.append((pid + 1, {"wraiths_info": w_proto} if w_proto else {}))
+            if not self.save.is_free_cost():
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 4097:  # GetRiskInfoReq -> GetRiskInfoResp (4098) — unlock all 101 FunctionOpen features
+            replies.append((4098, {"risk_no": 500, "chapter": 50, "fast_fight_count": 10, "online_seconds": 3600, "station_boss_no": 50}))
+        elif pid == 5121:  # FindHeroAttributeListLoginReq -> FindHeroAttributeListLoginResp (5122)
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+        elif pid == 318:  # HeroSoulSkillUpReq -> HeroSoulSkillUpResp (319)
+            hid = int(req.get("soul_hero_id", 0))
+            h = self.save.get_hero(hid)
+            new_lv = 6
+            if h:
+                new_lv = min(6, int(h.get("soul_skill_lv", 0)) + 1)
+                h["soul_skill_lv"] = new_lv
+                self.save.save()
+            replies.append((319, {"soul_hero_id": hid, "soul_skill_lv": new_lv}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+        elif mname in ("FightTestReq", "FightSimulatorReq"):
+            br = self.engine.simulate(self.save.data)
+            br.pop("_summary", None)
+            resp_name = mname[:-3] + "Resp"
+            resp_id = self.schema.msg_name_to_id.get(resp_name, pid + 1)
+            replies.append((resp_id, {"resp": br}))
+        else:
+            # Generic empty Resp fallback so client doesn't hang waiting on unimplemented side modules
+            if mname.endswith("Req"):
+                resp_name = mname[:-3] + "Resp"
+                resp_id = self.schema.msg_name_to_id.get(resp_name)
+                if resp_id:
+                    replies.append((resp_id, {}))
+
+        out_frames: list[bytes] = []
+        if any(rpid == 5122 for rpid, _ in replies):
+            self.save.save()
+        for rpid, rbody in replies:
+            encoded = self.schema.encode_packet(rpid, rbody, code=0)
+            if rpid != 113:
+                self._log_pkt("S->C", rpid, self.schema.msg_id_to_name.get(rpid, str(rpid)), len(encoded))
+            out_frames.append(encoded)
+        return out_frames
+
+
+def start_ws_server(router: OfflineGameRouter, host: str = "127.0.0.1", port: int = WS_PORT) -> threading.Thread:
+    def handle_client(conn: socket.socket, addr: tuple[str, int]) -> None:
+        try:
+            req_buf = b""
+            while b"\r\n\r\n" not in req_buf:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    return
+                req_buf += chunk
+            headers = {}
+            for line in req_buf.decode("utf-8", errors="replace").splitlines()[1:]:
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    headers[k.strip().lower()] = v.strip()
+            ws_key = headers.get("sec-websocket-key", "")
+            accept = base64.b64encode(hashlib.sha1((ws_key + WS_GUID).encode()).digest()).decode()
+            resp = (
+                "HTTP/1.1 101 Switching Protocols\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+            )
+            conn.sendall(resp.encode())
+            print(f"[WS] Client connected from {addr}")
+            while True:
+                opcode, payload = ws_recv_frame(conn)
+                if opcode == 8:
+                    break
+                if opcode == 9:
+                    ws_send_frame(conn, 10, payload)
+                    continue
+                if opcode in (1, 2) and payload:
+                    for out in router.handle_frame(payload):
+                        ws_send_frame(conn, 2, out)
+        except Exception as exc:
+            print(f"[WS] Closed {addr}: {exc}")
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def serve() -> None:
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind((host, port))
+        srv.listen(16)
+        print(f"[WS] QYFHL Offline Game Server listening on ws://{host}:{port}")
+        while True:
+            conn, addr = srv.accept()
+            threading.Thread(target=handle_client, args=(conn, addr), daemon=True).start()
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+    return t
+
+
+# ========================== WEB GM / EDITOR HTTP SERVER ==========================
+
+def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
+    class GMHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return
+
+        def _send_json(self, obj: Any, status: int = 200) -> None:
+            raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _read_json(self) -> dict[str, Any]:
+            ln = int(self.headers.get("Content-Length", "0") or 0)
+            if ln <= 0:
+                return {}
+            return json.loads(self.rfile.read(ln).decode("utf-8"))
+
+        def do_GET(self) -> None:
+            path = urllib.parse.urlparse(self.path).path
+            if path in ("/", "/index.html"):
+                html_path = BASE_DIR / "gm_ui.html"
+                raw = html_path.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            if path == "/api/state":
+                router.save.reload_if_changed()
+                self._send_json({
+                    "save": router.save.data,
+                    "recent_packets": router.recent_packets[-50:],
+                    "ws_port": WS_PORT,
+                })
+                return
+            if path == "/api/catalog":
+                self._send_json(catalog_cache)
+                return
+            self._send_json({"error": "Not found"}, 404)
+
+        def do_POST(self) -> None:
+            path = urllib.parse.urlparse(self.path).path
+            body = self._read_json()
+            if path == "/api/hero/add":
+                h = router.save.add_hero(int(body["no"]), int(body.get("lv", 450)), int(body.get("god_weapon_lv", 40)))
+                self._send_json({"ok": True, "hero": h})
+                return
+            if path == "/api/hero/update":
+                h = router.save.upgrade_hero(
+                    int(body["id"]),
+                    lv=body.get("lv"),
+                    no=body.get("no"),
+                    god_weapon_lv=body.get("god_weapon_lv"),
+                )
+                self._send_json({"ok": bool(h), "hero": h})
+                return
+            if path == "/api/lineup/save":
+                router.save.set_lineup_positions(body.get("positions", {}))
+                self._send_json({"ok": True})
+                return
+            if path == "/api/stratagems/save":
+                router.save.set_equipped_stratagems(body.get("equipped", []))
+                self._send_json({"ok": True})
+                return
+            if path == "/api/beasts/save":
+                router.save.set_equipped_beasts(body.get("equipped", []))
+                self._send_json({"ok": True})
+                return
+            if path == "/api/battle/simulate":
+                br = router.engine.simulate(router.save.data)
+                summary = br.pop("_summary", {})
+                encoded = router.schema.encode("BattleResultResp", br)
+                self._send_json({"ok": True, "summary": summary, "proto_bytes": len(encoded), "battle_result": br})
+                return
+            if path == "/api/battle/play_in_game":
+                try:
+                    import sys as _sys
+                    _sys.path.insert(0, r"c:\Users\nguyen\Downloads\tool\qyfhl")
+                    from core.cdp import SimpleCDP
+                    br = router.engine.simulate(router.save.data)
+                    summary = br.pop("_summary", {})
+                    raw_br = router.schema.encode("BattleResultResp", br)
+                    b64_br = base64.b64encode(raw_br).decode("ascii")
+                    tabs = json.loads(urllib.request.urlopen("http://127.0.0.1:9222/json/list", timeout=4).read().decode("utf-8"))
+                    target = next((t for t in tabs if "h5-t023.playserver.vn" in t.get("url", "")), None)
+                    if not target:
+                        self._send_json({"ok": False, "error": "Không tìm thấy tab Chrome H5 (CDP 9222)"}, 400)
+                        return
+                    launch_js = (
+                        "(() => {"
+                        "const req = window.__require; const NetMgr = req('NetMgr').NetMgr; const FightMgr = req('FightMgr').FightMgr;"
+                        "const fm = FightMgr.GetInstance();"
+                        "try { const activeId = fm.getActiveFightId && fm.getActiveFightId(); if (activeId) fm.closeFightByError(activeId); fm.closeFightByError(1); fm.closeFightByError(10001); fm.closeFightByError(10005); fm.closeFightByError(10074); } catch(e) {}"
+                        f"const bin = atob({json.dumps(b64_br)}); const arr = new Uint8Array(bin.length);"
+                        "for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);"
+                        "const inst = NetMgr.GetInstance(); let pb = null;"
+                        "const scan = (o, d=0) => { if (!o || d > 4 || typeof o !== 'object' || pb) return; if (typeof o.getMsgBuildByName === 'function') { pb = o; return; } for (const k of Object.keys(o)) { try { scan(o[k], d+1); } catch(e) {} } };"
+                        "scan(inst); if (!pb) return { ok: false, error: 'INetProtoBuf not found' };"
+                        "const decoded = pb.getMsgBuildByName('BattleResultResp').decode(arr.buffer);"
+                        "if (window.__qyfhlCutinGuard) { clearInterval(window.__qyfhlCutinGuard); window.__qyfhlCutinGuard = null; }"
+                        "setTimeout(() => fm.initFightData(decoded, null, { name: 'PK Offline Sandbox', videoId: 999999 }), 150);"
+                        "return { ok: true, rounds: decoded.round_list ? decoded.round_list.length : 0, type: decoded.type };"
+                        "})()"
+                    )
+                    cdp = SimpleCDP(target["webSocketDebuggerUrl"], timeout=12.0)
+                    r = cdp.call("Runtime.evaluate", {"expression": launch_js, "returnByValue": True})
+                    cdp.close()
+                    self._send_json({"ok": True, "summary": summary, "proto_bytes": len(raw_br), "h5": r.get("result", {}).get("value")})
+                except Exception as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, 500)
+                return
+            if path == "/api/battle/speed":
+                try:
+                    import sys as _sys
+                    _sys.path.insert(0, r"c:\Users\nguyen\Downloads\tool\qyfhl")
+                    from core.cdp import SimpleCDP
+                    spd = float(body.get("speed", 2.0))
+                    spd = max(0.5, min(5.0, spd))
+                    tabs = json.loads(urllib.request.urlopen("http://127.0.0.1:9222/json/list", timeout=4).read().decode("utf-8"))
+                    target = next((t for t in tabs if "h5-t023.playserver.vn" in t.get("url", "")), None)
+                    if not target:
+                        self._send_json({"ok": False, "error": "Không tìm thấy tab Chrome H5"}, 400)
+                        return
+                    cdp = SimpleCDP(target["webSocketDebuggerUrl"], timeout=10.0)
+                    r = cdp.call("Runtime.evaluate", {"expression": f"(() => {{ if (window.cc && cc.director) {{ cc.director.getScheduler().setTimeScale({spd}); }} return {{ ok: true, speed: {spd} }}; }})()", "returnByValue": True})
+                    cdp.close()
+                    self._send_json({"ok": True, "speed": spd, "h5": r.get("result", {}).get("value")})
+                except Exception as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, 500)
+                return
+            if path == "/api/buff_chests":
+                cnt = router.save.buff_test_chests()
+                self._send_json({"ok": True, "added_items": cnt})
+                return
+            if path == "/api/settings":
+                if "free_cost" in body:
+                    fc = router.save.set_free_cost(bool(body["free_cost"]))
+                    self._send_json({"ok": True, "free_cost": fc})
+                    return
+                self._send_json({"ok": True, "settings": router.save.data.get("settings", {"free_cost": True})})
+                return
+            if path == "/api/reset_clean":
+                bpath = router.save.reset_clean_test_save()
+                self._send_json({"ok": True, "backup": bpath})
+                return
+            if path == "/api/sync_h5":
+                router.save.reload_if_changed()
+                router.save.sanitize_save(router.cfg)
+                try:
+                    import sys as _sys
+                    _sys.path.insert(0, r"c:\Users\nguyen\Downloads\tool\qyfhl")
+                    from core.cdp import SimpleCDP
+                    tabs = json.loads(urllib.request.urlopen("http://127.0.0.1:9222/json/list", timeout=4).read().decode("utf-8"))
+                    target = next((t for t in tabs if "h5-t023.playserver.vn" in t.get("url", "")), None)
+                    if not target:
+                        self._send_json({"ok": False, "error": "Không tìm thấy tab Chrome H5 (CDP 9222)"}, 400)
+                        return
+                    cdp = SimpleCDP(target["webSocketDebuggerUrl"], timeout=12.0)
+                    pushed = []
+                    role_id = int(router.save.data["profile"]["id"])
+                    for pid, pl in [
+                        (4098, {"risk_no": 500, "chapter": 50, "fast_fight_count": 10, "online_seconds": 3600, "station_boss_no": 50}),
+                        (13842, {"building_list": [], "prosperity": 100, "station_role_id": role_id, "task_chapter": 1, "harvest_time": int(time.time()), "worker_ext_cn": 2}),
+                        (514, router.save.build_all_props_resp()),
+                        (5122, router.stats.build_hero_attr_login_resp(router.save.data)),
+                        (258, router.save.build_all_heroes_resp()),
+                        (1559, router.save.build_lineup_resp()),
+                        (850, router.save.build_tips_info_resp(router.stats)),
+                        (39009, router.save.build_stratagem_info_resp()),
+                        (12802, router.save.build_beast_info_resp()),
+                        (35082, router.save.build_wraiths_list_resp(router.stats)),
+                    ]:
+                        raw = router.schema.encode_packet(pid, pl, code=0)
+                        b64 = base64.b64encode(raw).decode("ascii")
+                        cdp.call("Runtime.evaluate", {"expression": f"window.__qyfhlInject && window.__qyfhlInject({json.dumps(b64)})", "returnByValue": True})
+                        pushed.append(pid)
+                    router.save.save()
+                    cdp.close()
+                    self._send_json({"ok": True, "pushed": pushed})
+                except Exception as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, 500)
+                return
+            self._send_json({"error": "Unknown endpoint"}, 404)
+
+    return GMHandler
+
+
+def main() -> None:
+    proto_file = DATA_DIR / "vn_MessageProto.proto"
+    if not proto_file.exists():
+        proto_file = DATA_DIR / "cn_MessageProto.proto"
+    print(f"[INIT] Loading ProtoSchema: {proto_file.name}")
+    schema = ProtoSchema(proto_file)
+    print(f"[INIT] Loaded {len(schema.messages)} messages, {len(schema.msg_id_to_name)} MsgIDs")
+    cfg = GameConfig()
+    cat = cfg.catalog_summary()
+    print(f"[INIT] Loaded Pack_Config ({cat['pack']}): {cat['counts']}")
+    save = SaveManager()
+    router = OfflineGameRouter(schema, cfg, save)
+    start_ws_server(router, "127.0.0.1", WS_PORT)
+    httpd = socketserver.ThreadingTCPServer(("127.0.0.1", HTTP_PORT), make_http_handler(router, cat))
+    print(f"[HTTP] Web GM & PK Sandbox ready at http://127.0.0.1:{HTTP_PORT}")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[STOP] Server stopped.")
+
+
+if __name__ == "__main__":
+    main()

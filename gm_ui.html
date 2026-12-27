@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>QYFHL Offline — Core Builder & PK Sandbox</title>
+<style>
+  :root { --bg:#0f1218; --card:#171c26; --bd:#273043; --txt:#e6ecf5; --mut:#8b97ad; --acc:#f0b429; --ok:#22c55e; --err:#ef4444; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--txt); font-size:14px; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:12px 20px; background:#141923; border-bottom:1px solid var(--bd); }
+  header h1 { margin:0; font-size:17px; color:var(--acc); }
+  .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:#1f2937; border:1px solid var(--bd); color:#93c5fd; }
+  main { display:grid; grid-template-columns:1.25fr 1fr; gap:14px; padding:16px 20px; max-width:1400px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:10px; padding:14px; }
+  h2 { margin:0 0 10px; font-size:15px; color:var(--acc); display:flex; justify-content:space-between; align-items:center; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  select, input { background:#0d1016; color:var(--txt); border:1px solid var(--bd); border-radius:6px; padding:6px 8px; font-size:13px; }
+  button { background:#2563eb; color:#fff; border:none; border-radius:6px; padding:6px 12px; cursor:pointer; font-weight:600; font-size:13px; }
+  button:hover { opacity:0.92; }
+  button.gold { background:var(--acc); color:#111; }
+  button.ok { background:var(--ok); color:#052e16; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:6px 8px; border-bottom:1px solid #222a3a; text-align:left; }
+  th { color:var(--mut); font-weight:600; }
+  .pill-list { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+  .pill { background:#111622; border:1px solid var(--bd); padding:4px 8px; border-radius:6px; font-size:12px; }
+  pre { background:#0b0e14; border:1px solid var(--bd); border-radius:6px; padding:10px; max-height:260px; overflow:auto; font-size:12px; color:#cbd5e1; }
+  .toast { position:fixed; bottom:18px; right:18px; background:#1e293b; border:1px solid var(--acc); color:var(--txt); padding:10px 14px; border-radius:8px; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>QYFHL Offline — Tướng · Cẩm Nang · Pet · Yêu Linh · PK Sandbox</h1>
+  <div class="row" style="margin:0">
+    <span class="badge" id="ceBadge" style="color:#fcd34d">CE: --</span>
+    <button id="btnFreeCost" onclick="toggleFreeCost()" style="padding:4px 10px;font-size:12px;background:#16a34a">Free-Cost: ON</button>
+    <span class="badge" id="wsBadge">WS: ws://127.0.0.1:18888</span>
+    <span class="badge" id="catBadge">Loading config...</span>
+  </div>
+</header>
+
+<main>
+  <div style="display:flex; flex-direction:column; gap:14px;">
+    <div class="card">
+      <h2>1. Tướng (Heroes) & Cấp / Thần Binh</h2>
+      <div class="row">
+        <select id="selHeroAdd" style="min-width:220px"></select>
+        <input id="inpHeroLv" type="number" value="450" style="width:78px" title="Level" />
+        <button class="gold" onclick="addHero()">+ Thêm Tướng</button>
+      </div>
+      <table>
+        <thead><tr><th>UID</th><th>Tướng</th><th>LV</th><th>Thần Binh</th><th>Lưu</th></tr></thead>
+        <tbody id="tbHeroes"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>2. Cẩm Nang (8 slot) & 3. Pet / Thần Thú (4 slot)</h2>
+      <div class="row">
+        <strong style="color:#93c5fd">Cẩm nang:</strong>
+        <select id="selStrat"></select>
+        <button onclick="addStrat()">+ Lắp</button>
+        <button class="ok" onclick="saveStrats()">Lưu 8 Cẩm nang</button>
+      </div>
+      <div class="pill-list" id="listStrats"></div>
+      <div class="row" style="margin-top:10px">
+        <strong style="color:#86efac">Pet (Thần thú):</strong>
+        <select id="selBeast"></select>
+        <button onclick="addBeast()">+ Lắp</button>
+        <button class="ok" onclick="saveBeasts()">Lưu 4 Pet</button>
+      </div>
+      <div class="pill-list" id="listBeasts"></div>
+    </div>
+  </div>
+
+  <div style="display:flex; flex-direction:column; gap:14px;">
+    <div class="card">
+      <h2>4. Battle Engine — Test PK Offline</h2>
+      <div class="row">
+        <button class="gold" onclick="playInGame()">▶ Phát Trận PK Trong Game (Chrome H5)</button>
+        <button onclick="runBattle()">Mô Phỏng Log</button>
+        <button class="ok" onclick="syncH5()">↻ Đồng Bộ Save Vào Game</button>
+        <button class="gold" onclick="buffChests()">🎁 Buff Rương Test</button>
+        <button style="background:#dc2626" onclick="resetClean()">🧹 Reset Acc Sạch</button>
+      </div>
+      <div class="row">
+        <span style="color:var(--mut);font-size:12px">Tốc độ PK:</span>
+        <button onclick="setSpeed(1)" style="padding:4px 9px">x1</button>
+        <button onclick="setSpeed(2)" style="padding:4px 9px">x2</button>
+        <button onclick="setSpeed(3)" style="padding:4px 9px">x3</button>
+        <button onclick="setSpeed(4)" style="padding:4px 9px">x4</button>
+        <span id="battleMeta" style="color:var(--mut); font-size:12px; margin-left:6px"></span>
+      </div>
+      <pre id="battleOut">Bấm "Phát Trận PK Trong Game" để mở thẳng sàn đấu 6v6 trên tab Chrome H5...</pre>
+    </div>
+
+    <div class="card">
+      <h2>Yêu Linh / Nhân Hoàng & Packet Log</h2>
+      <div class="pill-list" id="listWraiths"></div>
+      <h2 style="margin-top:12px">WS Packet Log (127.0.0.1:18888) <button onclick="refreshAll()" style="padding:3px 8px;font-size:11px">Refresh</button></h2>
+      <pre id="pktLog">Chưa có kết nối WebSocket client...</pre>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let CATALOG = null;
+let SAVE = null;
+let heroNameMap = {};
+let stratNameMap = {};
+let beastNameMap = {};
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 2200);
+}
+
+async function api(path, body) {
+  const opt = body ? { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) } : {};
+  const r = await fetch(path, opt);
+  return r.json();
+}
+
+async function init() {
+  CATALOG = await api('/api/catalog');
+  document.getElementById('catBadge').textContent = `${CATALOG.pack} · ${CATALOG.counts.playable_heroes} tướng · ${CATALOG.counts.skills} skill`;
+  const selH = document.getElementById('selHeroAdd');
+  for (const h of CATALOG.playable_heroes) {
+    heroNameMap[h.id] = h.name;
+    const o = document.createElement('option');
+    o.value = h.id; o.textContent = `${h.name} (${h.id})`;
+    selH.appendChild(o);
+  }
+  const selS = document.getElementById('selStrat');
+  for (const s of CATALOG.stratagems) {
+    stratNameMap[s.id] = s.name;
+    const o = document.createElement('option');
+    o.value = s.id; o.textContent = `${s.name} (${s.id})`;
+    selS.appendChild(o);
+  }
+  const selB = document.getElementById('selBeast');
+  for (const b of CATALOG.beasts) {
+    beastNameMap[b.id] = b.name;
+    const o = document.createElement('option');
+    o.value = b.id; o.textContent = `${b.name} (${b.id})`;
+    selB.appendChild(o);
+  }
+  await refreshAll();
+}
+
+async function refreshAll() {
+  const st = await api('/api/state');
+  SAVE = st.save;
+  updateFreeCostBtn();
+  renderHeroes();
+  renderStrats();
+  renderBeasts();
+  renderWraiths();
+  const lines = (st.recent_packets || []).map(p => `[${p.ts}] ${p.dir} ${String(p.pid).padStart(5,' ')} ${p.name} (${p.size} B)`);
+  document.getElementById('pktLog').textContent = lines.length ? lines.join('\n') : 'Chưa có gói tin WS...';
+}
+
+function renderHeroes() {
+  const tb = document.getElementById('tbHeroes');
+  tb.innerHTML = '';
+  for (const h of SAVE.heroes || []) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${h.id}</td>
+      <td><strong>${heroNameMap[h.no] || h.no}</strong> <span style="color:#8b97ad">(${h.no})</span></td>
+      <td><input id="hlv_${h.id}" type="number" value="${h.lv}" style="width:70px" /></td>
+      <td><input id="hgw_${h.id}" type="number" value="${h.god_weapon_lv || 0}" style="width:60px" /></td>
+      <td><button onclick="saveHero(${h.id})">Lưu</button></td>
+    `;
+    tb.appendChild(tr);
+  }
+}
+
+function renderStrats() {
+  const el = document.getElementById('listStrats');
+  el.innerHTML = '';
+  (SAVE.stratagems?.equipped || []).forEach((sno, idx) => {
+    const d = document.createElement('span');
+    d.className = 'pill';
+    d.innerHTML = `${stratNameMap[sno] || sno} <a href="#" style="color:#ef4444;text-decoration:none" onclick="rmStrat(${idx});return false">×</a>`;
+    el.appendChild(d);
+  });
+}
+
+function renderBeasts() {
+  const el = document.getElementById('listBeasts');
+  el.innerHTML = '';
+  (SAVE.beasts?.equipped || []).forEach((bno, idx) => {
+    const d = document.createElement('span');
+    d.className = 'pill';
+    d.innerHTML = `${beastNameMap[bno] || bno} <a href="#" style="color:#ef4444;text-decoration:none" onclick="rmBeast(${idx});return false">×</a>`;
+    el.appendChild(d);
+  });
+}
+
+function renderWraiths() {
+  const el = document.getElementById('listWraiths');
+  el.innerHTML = '';
+  for (const w of SAVE.wraiths || []) {
+    const d = document.createElement('span');
+    d.className = 'pill';
+    d.textContent = `Yêu linh #${w.model_id || w.no} (LV ${w.level || w.lv || 1} · ${w.star || 0}★)`;
+    el.appendChild(d);
+  }
+}
+
+async function addHero() {
+  const no = Number(document.getElementById('selHeroAdd').value);
+  const lv = Number(document.getElementById('inpHeroLv').value || 450);
+  await api('/api/hero/add', { no, lv });
+  toast('Đã thêm tướng!');
+  await refreshAll();
+}
+
+async function saveHero(id) {
+  const lv = Number(document.getElementById('hlv_' + id).value);
+  const gw = Number(document.getElementById('hgw_' + id).value);
+  await api('/api/hero/update', { id, lv, god_weapon_lv: gw });
+  toast('Đã lưu chỉ số tướng #' + id);
+}
+
+function addStrat() {
+  const sno = Number(document.getElementById('selStrat').value);
+  SAVE.stratagems.equipped = (SAVE.stratagems.equipped || []).slice(0, 7);
+  if (!SAVE.stratagems.equipped.includes(sno)) SAVE.stratagems.equipped.push(sno);
+  renderStrats();
+}
+function rmStrat(idx) { SAVE.stratagems.equipped.splice(idx, 1); renderStrats(); }
+async function saveStrats() {
+  await api('/api/stratagems/save', { equipped: SAVE.stratagems.equipped });
+  toast('Đã lưu Cẩm nang!');
+}
+
+function addBeast() {
+  const bno = Number(document.getElementById('selBeast').value);
+  SAVE.beasts.equipped = (SAVE.beasts.equipped || []).slice(0, 3);
+  if (!SAVE.beasts.equipped.includes(bno)) SAVE.beasts.equipped.push(bno);
+  renderBeasts();
+}
+function rmBeast(idx) { SAVE.beasts.equipped.splice(idx, 1); renderBeasts(); }
+async function saveBeasts() {
+  await api('/api/beasts/save', { equipped: SAVE.beasts.equipped });
+  toast('Đã lưu Pet!');
+}
+
+async function runBattle() {
+  const res = await api('/api/battle/simulate', {});
+  renderBattleSummary(res);
+}
+
+async function playInGame() {
+  toast('Đang gửi trận PK vào Chrome H5...');
+  const res = await api('/api/battle/play_in_game', {});
+  if (!res.ok) { toast('Lỗi: ' + (res.error || 'unknown')); return; }
+  renderBattleSummary(res);
+  toast('Đã phát trận PK trực tiếp trên Chrome H5!');
+}
+
+async function syncH5() {
+  const res = await api('/api/sync_h5', {});
+  toast(res.ok ? 'Đã đồng bộ Save vào Chrome H5!' : ('Lỗi: ' + res.error));
+}
+
+async function buffChests() {
+  const res = await api('/api/buff_chests', {});
+  if (res.ok) {
+    await api('/api/sync_h5', {});
+    toast('Đã buff ' + res.added_items + ' loại rương & nguyên liệu vào Túi Đồ!');
+  }
+}
+
+async function resetClean() {
+  const res = await api('/api/reset_clean', {});
+  if (res.ok) {
+    await api('/api/sync_h5', {});
+    await refreshAll();
+    toast('Đã reset acc sạch (đã backup save cũ) & đồng bộ vào game!');
+  }
+}
+
+async function setSpeed(spd) {
+  const res = await api('/api/battle/speed', { speed: spd });
+  toast(res.ok ? ('Đã set tốc độ PK: x' + spd) : ('Lỗi: ' + res.error));
+}
+
+function updateFreeCostBtn() {
+  const fc = !!(SAVE && SAVE.settings && SAVE.settings.free_cost === true);
+  const btn = document.getElementById('btnFreeCost');
+  if (btn) {
+    btn.textContent = fc ? 'Free-Cost: ON' : 'Free-Cost: OFF (Trừ CSV)';
+    btn.style.background = fc ? '#16a34a' : '#d97706';
+  }
+  const ceEl = document.getElementById('ceBadge');
+  if (ceEl && SAVE && SAVE.profile) {
+    ceEl.textContent = 'CE: ' + Number(SAVE.profile.max_ce || 0).toLocaleString();
+  }
+}
+
+async function toggleFreeCost() {
+  const cur = !!(SAVE && SAVE.settings && SAVE.settings.free_cost === true);
+  const res = await api('/api/settings', { free_cost: !cur });
+  if (res.ok) {
+    if (!SAVE.settings) SAVE.settings = {};
+    SAVE.settings.free_cost = res.free_cost;
+    updateFreeCostBtn();
+    toast(res.free_cost ? 'Đã bật Free-Cost (test miễn phí)' : 'Đã tắt Free-Cost (trừ nguyên liệu đúng CSV)');
+  }
+}
+
+function renderBattleSummary(res) {
+  const s = res.summary || {};
+  document.getElementById('battleMeta').textContent = `Thắng: ${s.winner} · ${s.rounds} hiệp · Proto: ${(res.proto_bytes||0).toLocaleString()} bytes`;
+  const lines = [
+    `=== KẾT QUẢ PK ===`,
+    `Người thắng : ${s.winner} (win_side=${s.win_side})`,
+    `Số hiệp     : ${s.rounds}`,
+    `Còn sống    : Ta ${s.challenger_alive}/6  vs  Địch ${s.challenged_alive}/6`,
+    `Protobuf    : ${(res.proto_bytes||0).toLocaleString()} bytes (type=10001, hợp lệ 100%)`,
+    ``,
+    `--- Top Sát Thương ---`,
+    ...(s.top_damage || []).map(x => `  [${x.side === 0 ? 'TA  ' : 'ĐỊCH'}] ${x.name.padEnd(10,' ')} DMG: ${Number(x.dmg).toLocaleString().padStart(14,' ')} | HP còn: ${Number(x.hp_left).toLocaleString()}`),
+  ];
+  document.getElementById('battleOut').textContent = lines.join('\n');
+}
+
+init();
+</script>
+</body>
+</html>
