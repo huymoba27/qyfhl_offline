@@ -412,6 +412,12 @@ class SaveManager:
             (10, 501000, 999),    # Mảnh Bảo Vật Triều Long Châu
             (19, 2000100, 999),   # Mảnh Binh Pháp Xanh Lục
             (19, 2000200, 999),   # Mảnh Binh Pháp Lam
+            # Tướng Ấn (TigerPendant_Print — type=32)
+            (32, 400001, 20),     # Vật Liên Sơ
+            (32, 400002, 20),     # Pháp Liên Sơ
+            (32, 400003, 20),     # Cường Công Sơ
+            (32, 410001, 20),     # Vật Liên Trung
+            (32, 420001, 20),     # Vật Liên Cao
         ]
         for pt, no, amt in pack:
             self.add_prop(pt, no, amt)
@@ -579,10 +585,18 @@ class SaveManager:
         }
 
     def build_treasure_info_resp(self) -> dict[str, Any]:
+        tmap = {int(k): int(v) for k, v in (self.data.get("treasure_trammels") or {}).items() if str(k).isdigit()}
         return {
             "treasure_list": copy.deepcopy(self.data.get("treasures", [])),
-            "trammel_map": {},
+            "trammel_map": tmap,
         }
+
+    def build_treasure_trammel_resp(self) -> dict[str, Any]:
+        tmap = {int(k): int(v) for k, v in (self.data.get("treasure_trammels") or {}).items() if str(k).isdigit()}
+        return {"trammels": tmap}
+
+    def build_seal_query_resp(self) -> dict[str, Any]:
+        return {"seal_list": copy.deepcopy(self.data.get("seals", []))}
 
     def build_warpath_query_resp(self) -> dict[str, Any]:
         wmap = {}

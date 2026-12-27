@@ -156,6 +156,14 @@ class StatCalculator:
             except ValueError:
                 pass
 
+        # Treasure_TreasureTrammel by (type, level)
+        self.treasure_trammel_by_tl: dict[tuple[int, int], dict[str, str]] = {}
+        for row in getattr(cfg, "treasure_trammels", {}).values():
+            try:
+                self.treasure_trammel_by_tl[(int(row.get("type") or 0), int(row.get("level") or 0))] = row
+            except ValueError:
+                pass
+
     def calc_wraith_attrs(self, w: dict[str, Any]) -> dict[int, float]:
         """Compute exact CSV attributes for a single Wraith instance."""
         mid = str(w.get("model_id", ""))
@@ -278,7 +286,16 @@ class StatCalculator:
             if srow:
                 merge_attrs(g, parse_attr_str(srow.get("attrTotal") or srow.get("attr")))
 
-        # 4) Wraiths (Yêu linh): global star/level/wake attrs
+        # 4) Treasure Trammels / Đồ giám Bảo Vật (Treasure_TreasureTrammel)
+        for tr_type, tr_lv in (save_data.get("treasure_trammels") or {}).items():
+            try:
+                trow = self.treasure_trammel_by_tl.get((int(tr_type), int(tr_lv)))
+                if trow:
+                    merge_attrs(g, parse_attr_str(trow.get("attr")))
+            except ValueError:
+                pass
+
+        # 5) Wraiths (Yêu linh): global star/level/wake attrs
         for w in save_data.get("wraiths", []):
             merge_attrs(g, self.calc_wraith_attrs(w))
 
@@ -388,6 +405,20 @@ class StatCalculator:
                         except ValueError:
                             pass
 
+            # Seals / Tướng Ấn (hero.seal_list -> save.seals -> TigerPendant_Print)
+            seal_by_id = {int(s["id"]): s for s in (save_data.get("seals") or []) if "id" in s}
+            for sid in hero.get("seal_list") or []:
+                sobj = seal_by_id.get(int(sid))
+                if not sobj:
+                    continue
+                srow = self.cfg.seals.get(int(sobj.get("no", 0)))
+                if srow:
+                    merge_attrs(raw, parse_attr_str(srow.get("attribute")))
+                    try:
+                        extra_power += int(srow.get("score") or 0) * 10
+                    except ValueError:
+                        pass
+
             # Treasure / Bảo Vật (hero.treasure_id -> save.treasures -> Treasure_Treasure[base_no + star] + Treasure_TreasureUp)
             tid = int(hero.get("treasure_id") or 0)
             if tid > 0:
@@ -492,4 +523,13 @@ class StatCalculator:
         return {
             "attribute_list": attr_list,
             "role_power": total_power,
+        }
+
+    def build_hero_attr_change_resp(self, save_data: dict[str, Any], change_type: int = 0) -> dict[str, Any]:
+        """Build 5125 HeroAttributeChangeResp so Chrome H5 animates live CE jumps & floating +CE toast."""
+        base = self.build_hero_attr_login_resp(save_data)
+        return {
+            "attribute": base["attribute_list"],
+            "change_type": int(change_type),
+            "role_power": base["role_power"],
         }

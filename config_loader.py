@@ -94,8 +94,10 @@ class GameConfig:
         self.rune_skills: dict[int, dict[str, str]] = {}
         self.rune_synthesis: dict[int, dict[str, str]] = {}
         self.rune_hardening: dict[int, dict[str, str]] = {}
+        self.seals: dict[int, dict[str, str]] = {}
         self.treasures: dict[int, dict[str, str]] = {}
         self.treasure_ups: list[dict[str, str]] = []
+        self.treasure_trammels: dict[int, dict[str, str]] = {}
         self.treasure_pieces: dict[int, dict[str, str]] = {}
         self.warpaths: dict[int, dict[str, str]] = {}
         self.warpath_lib: dict[int, dict[str, str]] = {}
@@ -162,7 +164,9 @@ class GameConfig:
             ("TigerPendant_Skill", "id", "rune_skills"),
             ("TigerPendant_Synthesis", "id", "rune_synthesis"),
             ("TigerPendant_hardening", "tigerpendant", "rune_hardening"),
+            ("TigerPendant_Print", "id", "seals"),
             ("Treasure_Treasure", "id", "treasures"),
+            ("Treasure_TreasureTrammel", "id", "treasure_trammels"),
             ("Item_TreasurePieces", "id", "treasure_pieces"),
             ("Warpath_Warpath", "id", "warpaths"),
             ("Warpath_WarpathLibrary", "id", "warpath_lib"),

@@ -123,6 +123,32 @@ def main() -> None:
         assert len(r_syn["warpath_info"]) == 1
         print(f"[PASS] 3. CHIẾN PHÁP (Warpath): Wear 2-set + Upgrade + Synthesis | CE {ce_t2:,} -> {ce_w1:,} -> {ce_w2:,}")
 
+        # 4. ĐỒ GIÁM BẢO VẬT (TreasureTrammel) + 5125 HeroAttributeChangeResp live CE push
+        r_tr1 = send(router, 26905, {"trammels_type": 1})
+        assert 26912 in r_tr1 and r_tr1[26912]["lv"] == 1 and 5125 in r_tr1
+        ce_tr1 = save.data["profile"]["max_ce"]
+        assert ce_tr1 > ce_w2, f"TreasureTrammel unlock did not raise CE: {ce_w2} -> {ce_tr1}"
+        r_tr2 = send(router, 26914, {"trammels_type": 1})
+        assert 26915 in r_tr2 and r_tr2[26915]["lv"] == 2 and 5125 in r_tr2
+        ce_tr2 = save.data["profile"]["max_ce"]
+        assert ce_tr2 > ce_tr1, f"TreasureTrammel UpLv did not raise CE: {ce_tr1} -> {ce_tr2}"
+        print(f"[PASS] 4. ĐỒ GIÁM BẢO VẬT (TreasureTrammel) + 5125 push: CE {ce_w2:,} -> {ce_tr1:,} -> {ce_tr2:,}")
+
+        # 5. TƯỚNG ẤN (Seal): Activate (400001) -> LvUp (400001 -> 410001) -> Reset (21769)
+        s_mat0 = prop_num(save, 400001)
+        r_sa = send(router, 21763, {"hero_id": hid, "no": 400001, "pos": 0})
+        assert 21764 in r_sa and 5125 in r_sa and prop_num(save, 400001) < s_mat0
+        sid = int(r_sa[21764]["seal"]["id"])
+        ce_s1 = save.data["profile"]["max_ce"]
+        assert ce_s1 > ce_tr2, f"Seal activate did not raise CE: {ce_tr2} -> {ce_s1}"
+        r_su = send(router, 21765, {"id": sid, "hero_id": hid})
+        assert 21766 in r_su and r_su[21766]["seal"]["no"] == 410001
+        ce_s2 = save.data["profile"]["max_ce"]
+        assert ce_s2 > ce_s1, f"Seal LvUp did not raise CE: {ce_s1} -> {ce_s2}"
+        r_sr = send(router, 21769, {"hero_id": hid, "id": sid})
+        assert 21776 in r_sr and save.get_hero(hid)["seal_list"][0] == 0
+        print(f"[PASS] 5. TƯỚNG ẤN (Seal): Activate + LvUp (400001->410001) + Reset | CE {ce_tr2:,} -> {ce_s1:,} -> {ce_s2:,}")
+
     print("ALL_HUONG_A_CONTRACT_TESTS_PASSED")
 
 

@@ -1359,8 +1359,132 @@ class OfflineGameRouter:
                     tobj["star"] = cur_star + 1
                 new_star = int(tobj["star"])
                 self.save.save()
-            replies.append((26888, {"id": tid, "star": new_star, "trammel_map": {}}))
+            replies.append((26888, {"id": tid, "star": new_star, "trammel_map": self.save.build_treasure_trammel_resp()["trammels"]}))
             if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 26903:  # TreasureTrammelQueryReq -> TreasureTrammelQueryResp (26904) (Đồ giám Bảo Vật)
+            replies.append((26904, self.save.build_treasure_trammel_resp()))
+        elif pid == 26905:  # TreasureTrammelUnlockReq (trammels_type) -> TreasureTrammelUnlockResp (26912)
+            ttype = int(req.get("trammels_type", 0))
+            tr = self.save.data.setdefault("treasure_trammels", {})
+            tr[str(ttype)] = max(1, int(tr.get(str(ttype), 0)))
+            self.save.save()
+            replies.append((26912, {"trammels_type": ttype, "lv": tr[str(ttype)]}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 26914:  # TreasureTrammelUpLvReq (trammels_type) -> TreasureTrammelUpLvResp (26915)
+            ttype = int(req.get("trammels_type", 0))
+            tr = self.save.data.setdefault("treasure_trammels", {})
+            cur_lv = int(tr.get(str(ttype), 0))
+            nxt_lv = cur_lv + 1 if (ttype, cur_lv + 1) in self.stats.treasure_trammel_by_tl else cur_lv
+            tr[str(ttype)] = max(1, nxt_lv)
+            self.save.save()
+            replies.append((26915, {"trammels_type": ttype, "lv": tr[str(ttype)]}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 21761:  # SealQueryReq -> SealQueryResp (21762) (Tướng Ấn)
+            replies.append((21762, self.save.build_seal_query_resp()))
+        elif pid == 21763:  # SealActivateReq (hero_id, no, pos) -> SealActivateResp (21764)
+            hid = int(req.get("hero_id", 0))
+            sno = int(req.get("no", 0))
+            pos = int(req.get("pos", 0))
+            slot = pos if pos in (0, 1) else max(0, min(1, pos - 1))
+            h = self.save.get_hero(hid)
+            srow = self.cfg.seals.get(sno) or {}
+            cost_changed = bool(self.save.consume_csv_cost(srow.get("activate")))
+            sobj = {"id": self.save.alloc_uid(), "no": sno}
+            self.save.data.setdefault("seals", []).append(sobj)
+            if h:
+                sl = [int(x) for x in (h.get("seal_list") or [])][:2]
+                while len(sl) < 2:
+                    sl.append(0)
+                sl[slot] = sobj["id"]
+                h["seal_list"] = sl
+            self.save.save()
+            replies.append((21764, {"seal": sobj}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 21765:  # SealLvUpReq (id, hero_id) -> SealLvUpResp (21766)
+            sid = int(req.get("id", 0))
+            hid = int(req.get("hero_id", 0))
+            sobj = next((s for s in self.save.data.get("seals", []) if int(s.get("id", 0)) == sid), None)
+            old_no = int(sobj.get("no", 0)) if sobj else 0
+            cost_changed = False
+            if sobj:
+                srow = self.cfg.seals.get(old_no) or {}
+                nxt = int(srow.get("next") or 0)
+                if nxt > 0 and nxt in self.cfg.seals:
+                    nrow = self.cfg.seals.get(nxt) or {}
+                    if self.save.consume_csv_cost(nrow.get("uplifted") or srow.get("uplifted")):
+                        cost_changed = True
+                    sobj["no"] = nxt
+                    self.save.save()
+            replies.append((21766, {"seal": sobj, "old_no": old_no} if sobj else {"old_no": old_no}))
+            h = self.save.get_hero(hid)
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 21781:  # SealSnatchReq (id, source_hero_id, target_hero_id, pos) -> SealSnatchResp (21782)
+            sid = int(req.get("id", 0))
+            src_id = int(req.get("source_hero_id", 0))
+            dst_id = int(req.get("target_hero_id", 0))
+            pos = int(req.get("pos", 0))
+            slot = pos if pos in (0, 1) else max(0, min(1, pos - 1))
+            hs = self.save.get_hero(src_id)
+            hd = self.save.get_hero(dst_id)
+            upd_h = []
+            if hs:
+                hs["seal_list"] = [0 if int(x) == sid else int(x) for x in (hs.get("seal_list") or [])]
+                upd_h.append(hs)
+            if hd:
+                sl = [int(x) for x in (hd.get("seal_list") or [])][:2]
+                while len(sl) < 2:
+                    sl.append(0)
+                sl[slot] = sid
+                hd["seal_list"] = sl
+                upd_h.append(hd)
+            self.save.save()
+            replies.append((21782, {"id": sid, "source_hero_id": src_id, "target_hero_id": dst_id, "pos": pos}))
+            if upd_h:
+                replies.append((277, {"hero_list": upd_h}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid in (21767, 21769):  # SealForgetReq (21767->21768) / SealResetReq (21769->21776)
+            hid = int(req.get("hero_id", 0))
+            sid = int(req.get("id", 0))
+            seals = self.save.data.get("seals", [])
+            sobj = next((s for s in seals if int(s.get("id", 0)) == sid), None)
+            rewards: list[dict[str, Any]] = []
+            cost_changed = False
+            if sobj:
+                srow = self.cfg.seals.get(int(sobj.get("no", 0))) or {}
+                if pid == 21767:
+                    if self.save.consume_csv_cost(srow.get("forgetting")):
+                        cost_changed = True
+                    rewards = self._grant_csv_items(srow.get("forgettingGet"))
+                else:
+                    if self.save.consume_csv_cost(srow.get("reset")):
+                        cost_changed = True
+                    rewards = self._grant_csv_items(srow.get("resetGet"))
+                self.save.data["seals"] = [s for s in seals if int(s.get("id", 0)) != sid]
+            h = self.save.get_hero(hid)
+            if h:
+                h["seal_list"] = [0 if int(x) == sid else int(x) for x in (h.get("seal_list") or [])]
+            self.save.save()
+            rpid = 21768 if pid == 21767 else 21776
+            replies.append((rpid, {"del_id": sid, "rewards": rewards}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+            if cost_changed or rewards:
                 replies.append((514, self.save.build_all_props_resp()))
             replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
             replies.append((1559, self.save.build_lineup_resp()))
@@ -1532,6 +1656,9 @@ class OfflineGameRouter:
         out_frames: list[bytes] = []
         if any(rpid == 5122 for rpid, _ in replies):
             self.save.save()
+            # Also push 5125 HeroAttributeChangeResp so Chrome H5 animates live CE jumps & floating +CE toast!
+            if pid != 5121:
+                replies.append((5125, self.stats.build_hero_attr_change_resp(self.save.data, change_type=0)))
         for rpid, rbody in replies:
             encoded = self.schema.encode_packet(rpid, rbody, code=0)
             if rpid != 113:
@@ -1774,7 +1901,9 @@ def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
                         (12802, router.save.build_beast_info_resp()),
                         (35082, router.save.build_wraiths_list_resp(router.stats)),
                         (10242, router.save.build_rune_info_resp()),
+                        (21762, router.save.build_seal_query_resp()),
                         (26884, router.save.build_treasure_info_resp()),
+                        (26904, router.save.build_treasure_trammel_resp()),
                         (29200, router.save.build_warpath_query_resp()),
                     ]:
                         raw = router.schema.encode_packet(pid, pl, code=0)
