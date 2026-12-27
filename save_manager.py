@@ -406,6 +406,7 @@ class SaveManager:
             # Hổ Phù (TigerPendant) + Bảo Vật (Treasure) + Chiến Pháp (Warpath)
             (2, 110019, 99999),   # Tẩy luyện Hổ Phù
             (2, 110020, 9999),    # Tôi luyện / Hardening Hổ Phù
+            (2, 110229, 999),     # Đá khóa thuộc tính / kỹ năng Hổ Phù
             (1, 100029, 999999),  # Kinh nghiệm nâng cấp Bảo Vật
             (10, 500000, 999),    # Mảnh Bảo Vật Trâm Phượng
             (10, 501000, 999),    # Mảnh Bảo Vật Triều Long Châu

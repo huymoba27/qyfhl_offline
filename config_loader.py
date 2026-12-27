@@ -91,6 +91,8 @@ class GameConfig:
         self.god_weapon_upgrades: dict[int, dict[str, str]] = {}
         self.runes: dict[int, dict[str, str]] = {}
         self.rune_attrs: dict[int, dict[str, str]] = {}
+        self.rune_skills: dict[int, dict[str, str]] = {}
+        self.rune_synthesis: dict[int, dict[str, str]] = {}
         self.rune_hardening: dict[int, dict[str, str]] = {}
         self.treasures: dict[int, dict[str, str]] = {}
         self.treasure_ups: list[dict[str, str]] = []
@@ -157,6 +159,8 @@ class GameConfig:
             ("equip_Weapon_Upgrade", "id", "god_weapon_upgrades"),
             ("TigerPendant_TigerPendant", "id", "runes"),
             ("TigerPendant_Attribute", "id", "rune_attrs"),
+            ("TigerPendant_Skill", "id", "rune_skills"),
+            ("TigerPendant_Synthesis", "id", "rune_synthesis"),
             ("TigerPendant_hardening", "tigerpendant", "rune_hardening"),
             ("Treasure_Treasure", "id", "treasures"),
             ("Item_TreasurePieces", "id", "treasure_pieces"),

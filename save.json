@@ -10,14 +10,14 @@
     "legion_id": 0,
     "open_days": 365,
     "skin_no": 290001,
-    "max_ce": 1453042,
+    "max_ce": 1550255,
     "main_server_no": 1,
     "area_code": 1,
     "unlock_six_hero": true,
     "create_role_time": 1795760213,
     "last_logout_time": 1798352153
   },
-  "next_uid": 20151,
+  "next_uid": 20155,
   "props": [
     {
       "type": 1,
@@ -332,12 +332,12 @@
     {
       "type": 10,
       "no": 500000,
-      "num": 649
+      "num": 549
     },
     {
       "type": 10,
       "no": 501000,
-      "num": 249
+      "num": 149
     },
     {
       "type": 19,
@@ -384,7 +384,7 @@
       ],
       "rune_list": [
         20146,
-        0
+        20147
       ],
       "treasure_id": 20151,
       "warpath": {
@@ -1141,6 +1141,70 @@
       "recast_skill_nos": [],
       "lock_attr": [],
       "lock_skill": []
+    },
+    {
+      "id": 20152,
+      "no": 10004,
+      "attr_nos": [
+        29,
+        37
+      ],
+      "skill_nos": [
+        26
+      ],
+      "status": 0,
+      "recast_attr_nos": [],
+      "recast_skill_nos": [],
+      "lock_attr": [],
+      "lock_skill": []
+    },
+    {
+      "id": 20153,
+      "no": 10004,
+      "attr_nos": [
+        29,
+        37
+      ],
+      "skill_nos": [
+        26
+      ],
+      "status": 0,
+      "recast_attr_nos": [],
+      "recast_skill_nos": [],
+      "lock_attr": [],
+      "lock_skill": []
+    },
+    {
+      "id": 20154,
+      "no": 10004,
+      "attr_nos": [
+        29,
+        37
+      ],
+      "skill_nos": [
+        26
+      ],
+      "status": 0,
+      "recast_attr_nos": [],
+      "recast_skill_nos": [],
+      "lock_attr": [],
+      "lock_skill": []
+    },
+    {
+      "id": 20155,
+      "no": 10004,
+      "attr_nos": [
+        29,
+        37
+      ],
+      "skill_nos": [
+        26
+      ],
+      "status": 0,
+      "recast_attr_nos": [],
+      "recast_skill_nos": [],
+      "lock_attr": [],
+      "lock_skill": []
     }
   ],
   "warpaths": [
@@ -1176,7 +1240,7 @@
   "treasures": [
     {
       "id": 20150,
-      "no": 500001,
+      "no": 500000,
       "lv": 2,
       "star": 1,
       "hero_id": 0,
@@ -1184,7 +1248,7 @@
     },
     {
       "id": 20151,
-      "no": 501003,
+      "no": 501000,
       "lv": 1,
       "star": 3,
       "hero_id": 20101,

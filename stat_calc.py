@@ -369,7 +369,7 @@ class StatCalculator:
                     raw[1] = raw.get(1, 0.0) + su * 0.12
                     raw[3] = raw.get(3, 0.0) + su * 1.2
 
-        # Runes / Hổ Phù (hero.rune_list -> save.runes -> TigerPendant_Attribute)
+        # Runes / Hổ Phù (hero.rune_list -> save.runes -> TigerPendant_Attribute + TigerPendant_Skill power)
         if save_data is not None:
             rune_by_id = {int(r["id"]): r for r in (save_data.get("runes") or []) if "id" in r}
             for rid in hero.get("rune_list") or []:
@@ -380,18 +380,26 @@ class StatCalculator:
                     arow = self.cfg.rune_attrs.get(int(aid))
                     if arow:
                         merge_attrs(raw, parse_attr_str(arow.get("attribute")))
+                for sid in robj.get("skill_nos") or []:
+                    srow = self.cfg.rune_skills.get(int(sid))
+                    if srow:
+                        try:
+                            extra_power += int(srow.get("power") or srow.get("score") or 0)
+                        except ValueError:
+                            pass
 
-            # Treasure / Bảo Vật (hero.treasure_id -> save.treasures -> Treasure_Treasure + Treasure_TreasureUp)
+            # Treasure / Bảo Vật (hero.treasure_id -> save.treasures -> Treasure_Treasure[base_no + star] + Treasure_TreasureUp)
             tid = int(hero.get("treasure_id") or 0)
             if tid > 0:
                 tobj = next((t for t in (save_data.get("treasures") or []) if int(t.get("id", 0)) == tid), None)
                 if tobj:
-                    tno = int(tobj.get("no", 0))
+                    base_no = (int(tobj.get("no", 0)) // 1000) * 1000
+                    tstar = max(0, int(tobj.get("star", 0)))
                     tlv = max(1, int(tobj.get("lv", 1)))
-                    trow = self.cfg.treasures.get(tno)
+                    trow = self.cfg.treasures.get(base_no + tstar) or self.cfg.treasures.get(int(tobj.get("no", 0)))
                     if trow:
                         merge_attrs(raw, parse_attr_str(trow.get("attr")))
-                        tmid = int(trow.get("model_id") or (tno // 1000 * 1000))
+                        tmid = int(trow.get("model_id") or base_no)
                         tu = self.treasure_up_by_mlv.get((tmid, tlv))
                         if tu:
                             merge_attrs(raw, parse_attr_str(tu.get("qualifications")))

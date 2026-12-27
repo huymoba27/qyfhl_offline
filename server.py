@@ -8,6 +8,7 @@ import hashlib
 import http.server
 import json
 import pathlib
+import random
 import socket
 import socketserver
 import struct
@@ -86,6 +87,118 @@ class OfflineGameRouter:
         cleaned = self.save.sanitize_save(self.cfg)
         if any(cleaned.values()):
             print(f"[SANITIZE] Cleaned invalid save entries: {cleaned}")
+
+    def _pick_weighted_combo(self, spec: str) -> list[int]:
+        """Parse '107:108_10000' or '3:2_6500#4:2_2000#4:3_1500' and return chosen group list."""
+        if not spec or str(spec).strip() in ("", "0"):
+            return []
+        choices: list[tuple[list[int], int]] = []
+        for part in str(spec).split("#"):
+            part = part.strip()
+            if not part or "_" not in part:
+                continue
+            g_str, w_str = part.rsplit("_", 1)
+            groups = [int(x) for x in g_str.split(":") if x.isdigit()]
+            w = int(w_str) if w_str.isdigit() else 1000
+            if groups and w > 0:
+                choices.append((groups, w))
+        if not choices:
+            return []
+        total = sum(w for _, w in choices)
+        r = random.randint(1, total)
+        acc = 0
+        for groups, w in choices:
+            acc += w
+            if r <= acc:
+                return groups
+        return choices[-1][0]
+
+    def _roll_rune(
+        self,
+        rune_no: int,
+        cur_attrs: list[int] | None = None,
+        cur_skills: list[int] | None = None,
+        lock_attr: list[int] | None = None,
+        lock_skill: list[int] | None = None,
+        choose_skill_no: int = 0,
+    ) -> tuple[list[int], list[int]]:
+        """Authentic CSV-weighted roll for TigerPendant attrs & skills, preserving locked entries."""
+        rcfg = self.cfg.runes.get(int(rune_no)) or {}
+        cur_a = [int(x) for x in (cur_attrs or [])]
+        cur_s = [int(x) for x in (cur_skills or [])]
+        lk_a = {int(x) for x in (lock_attr or [])}
+        lk_s = {int(x) for x in (lock_skill or [])}
+
+        # 1) Roll attributes per group slot
+        attr_groups = self._pick_weighted_combo(rcfg.get("attributeGroup", ""))
+        new_attrs: list[int] = []
+        for idx, grp in enumerate(attr_groups):
+            if idx < len(cur_a) and cur_a[idx] in lk_a:
+                new_attrs.append(cur_a[idx])
+                continue
+            pool = [(aid, int(r.get("weight") or 1)) for aid, r in self.cfg.rune_attrs.items() if int(r.get("group") or 0) == grp]
+            if pool:
+                ids, ws = zip(*pool)
+                new_attrs.append(random.choices(ids, weights=ws, k=1)[0])
+            elif idx < len(cur_a):
+                new_attrs.append(cur_a[idx])
+
+        # 2) Roll skills per group slot (avoiding duplicate skill family)
+        skill_groups = self._pick_weighted_combo(rcfg.get("skillGroup", ""))
+        new_skills: list[int] = []
+        used_families: set[int] = set()
+        for idx, grp in enumerate(skill_groups):
+            if idx == 0 and choose_skill_no > 0:
+                new_skills.append(int(choose_skill_no))
+                sr = self.cfg.rune_skills.get(int(choose_skill_no)) or {}
+                if str(sr.get("skill_id", "")).isdigit():
+                    used_families.add(int(sr["skill_id"]) // 10)
+                continue
+            if idx < len(cur_s) and cur_s[idx] in lk_s:
+                new_skills.append(cur_s[idx])
+                sr = self.cfg.rune_skills.get(cur_s[idx]) or {}
+                if str(sr.get("skill_id", "")).isdigit():
+                    used_families.add(int(sr["skill_id"]) // 10)
+                continue
+            pool = [
+                (sid, int(r.get("weight") or 1))
+                for sid, r in self.cfg.rune_skills.items()
+                if int(r.get("group") or 0) == grp and (not str(r.get("skill_id", "")).isdigit() or (int(r["skill_id"]) // 10) not in used_families)
+            ]
+            if not pool:
+                pool = [(sid, int(r.get("weight") or 1)) for sid, r in self.cfg.rune_skills.items() if int(r.get("group") or 0) == grp]
+            if pool:
+                ids, ws = zip(*pool)
+                picked = random.choices(ids, weights=ws, k=1)[0]
+                new_skills.append(picked)
+                sr = self.cfg.rune_skills.get(picked) or {}
+                if str(sr.get("skill_id", "")).isdigit():
+                    used_families.add(int(sr["skill_id"]) // 10)
+        return new_attrs, new_skills
+
+    def _upgrade_rune_skill(self, sid: int) -> int:
+        """Upgrade a TigerPendant_Skill ID by +1 level within the same skill_id family."""
+        cur = self.cfg.rune_skills.get(int(sid))
+        if not cur or not str(cur.get("skill_id", "")).isdigit():
+            return sid
+        target_sk = int(cur["skill_id"]) + 1
+        for cand_id, row in self.cfg.rune_skills.items():
+            if str(row.get("skill_id", "")).isdigit() and int(row["skill_id"]) == target_sk:
+                return cand_id
+        return sid
+
+    def _grant_csv_items(self, raw_str: str | None) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        if not raw_str or str(raw_str).strip() in ("", "0"):
+            return out
+        for part in str(raw_str).split("#"):
+            seg = part.strip().split(":")
+            if len(seg) >= 3 and seg[0].isdigit() and seg[1].isdigit() and seg[2].isdigit():
+                pt, no, amt = int(seg[0]), int(seg[1]), int(seg[2])
+                if amt > 0:
+                    self.save.add_prop(pt, no, amt)
+                    out.append({"type": pt, "no": no, "num": amt})
+        return out
 
     def _log_pkt(self, direction: str, pid: int, name: str, size: int) -> None:
         with self.lock:
@@ -997,7 +1110,7 @@ class OfflineGameRouter:
                 replies.append((277, {"hero_list": [h]}))
                 replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
                 replies.append((1559, self.save.build_lineup_resp()))
-        elif pid == 10274:  # RuneHardeningReq (id) -> RuneHardeningResp (10275)
+        elif pid == 10274:  # RuneHardeningReq (id) -> RuneHardeningResp (10275) (Tôi luyện 10005->10006->10007->10008)
             rid = int(req.get("id", 0))
             robj = next((r for r in self.save.data.get("runes", []) if int(r.get("id", 0)) == rid), None)
             cost_changed = False
@@ -1009,22 +1122,175 @@ class OfflineGameRouter:
                     nxt = int(hrow.get("after_hardening") or 0)
                     if nxt > 0:
                         robj["no"] = nxt
-                    if int(hrow.get("hardening_type") or 0) == 1:
-                        # Pick authentic attribute ID from hardening attributeGroup (e.g. '111_10000' -> group 111)
+                    htype = int(hrow.get("hardening_type") or 0)
+                    if htype == 1:
                         grp_s = str(hrow.get("attributeGroup") or "").split("_")[0]
                         added_aid = 69
                         if grp_s.isdigit():
                             gnum = int(grp_s)
-                            cands = [aid for aid, r in self.cfg.rune_attrs.items() if int(r.get("group") or 0) == gnum]
-                            if cands:
-                                added_aid = cands[0]
+                            pool = [(aid, int(r.get("weight") or 1)) for aid, r in self.cfg.rune_attrs.items() if int(r.get("group") or 0) == gnum]
+                            if pool:
+                                ids, ws = zip(*pool)
+                                added_aid = random.choices(ids, weights=ws, k=1)[0]
                         robj.setdefault("attr_nos", []).append(added_aid)
+                    elif htype == 2:
+                        sks = list(robj.get("skill_nos") or [])
+                        if len(sks) >= 1:
+                            sks[0] = self._upgrade_rune_skill(sks[0])
+                            robj["skill_nos"] = sks
+                    elif htype == 3:
+                        sks = list(robj.get("skill_nos") or [])
+                        if len(sks) >= 2:
+                            sks[1] = self._upgrade_rune_skill(sks[1])
+                            robj["skill_nos"] = sks
                     self.save.save()
             replies.append((10275, {"id": rid, "rune": robj} if robj else {"id": rid}))
             if cost_changed:
                 replies.append((514, self.save.build_all_props_resp()))
             replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
             replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 10247:  # RuneRecastReq (id) -> RuneRecastResp (10248) (Tẩy luyện Hổ Phù chuẩn gốc)
+            rid = int(req.get("id", 0))
+            robj = next((r for r in self.save.data.get("runes", []) if int(r.get("id", 0)) == rid), None)
+            cost_changed = False
+            if robj:
+                rcfg = self.cfg.runes.get(int(robj.get("no", 0))) or {}
+                if self.save.consume_csv_cost(rcfg.get("cost")):
+                    cost_changed = True
+                lk_a = list(robj.get("lock_attr") or [])
+                lk_s = list(robj.get("lock_skill") or [])
+                lock_cnt = len(lk_a) + len(lk_s)
+                if lock_cnt >= 1 and self.save.consume_csv_cost(rcfg.get("lock_cost")):
+                    cost_changed = True
+                if lock_cnt >= 2 and self.save.consume_csv_cost(rcfg.get("lock_another_cost")):
+                    cost_changed = True
+                ra, rs = self._roll_rune(int(robj["no"]), robj.get("attr_nos"), robj.get("skill_nos"), lk_a, lk_s)
+                robj["recast_attr_nos"] = ra
+                robj["recast_skill_nos"] = rs
+                self.save.save()
+                replies.append((10248, {"id": rid, "recast_attr_nos": ra, "recast_skill_nos": rs, "awards": [], "lock_attr": lk_a, "lock_skill": lk_s}))
+                if cost_changed:
+                    replies.append((514, self.save.build_all_props_resp()))
+            else:
+                replies.append((10248, {"id": rid}))
+        elif pid == 10259:  # RuneLuckyRecastReq (id, choose_skill_no) -> RuneLuckyRecastResp (10260)
+            rid = int(req.get("id", 0))
+            c_sk = int(req.get("choose_skill_no", 0))
+            robj = next((r for r in self.save.data.get("runes", []) if int(r.get("id", 0)) == rid), None)
+            cost_changed = False
+            if robj:
+                rcfg = self.cfg.runes.get(int(robj.get("no", 0))) or {}
+                if self.save.consume_csv_cost(rcfg.get("cost")):
+                    cost_changed = True
+                lk_a = list(robj.get("lock_attr") or [])
+                lk_s = list(robj.get("lock_skill") or [])
+                ra, rs = self._roll_rune(int(robj["no"]), robj.get("attr_nos"), robj.get("skill_nos"), lk_a, lk_s, choose_skill_no=c_sk)
+                robj["recast_attr_nos"] = ra
+                robj["recast_skill_nos"] = rs
+                self.save.save()
+                replies.append((10260, {"id": rid, "recast_attr_nos": ra, "recast_skill_nos": rs, "lock_attr": lk_a}))
+                if cost_changed:
+                    replies.append((514, self.save.build_all_props_resp()))
+            else:
+                replies.append((10260, {"id": rid}))
+        elif pid == 10257:  # RuneSaveRecastResultReq (id) -> RuneSaveRecastResultResp (10258)
+            rid = int(req.get("id", 0))
+            robj = next((r for r in self.save.data.get("runes", []) if int(r.get("id", 0)) == rid), None)
+            if robj:
+                if robj.get("recast_attr_nos"):
+                    robj["attr_nos"] = list(robj["recast_attr_nos"])
+                if robj.get("recast_skill_nos"):
+                    robj["skill_nos"] = list(robj["recast_skill_nos"])
+                robj["recast_attr_nos"] = []
+                robj["recast_skill_nos"] = []
+                self.save.save()
+                replies.append((10258, {"id": rid, "attr_nos": robj["attr_nos"], "skill_nos": robj["skill_nos"]}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+            else:
+                replies.append((10258, {"id": rid}))
+        elif pid == 10278:  # RuneAbandonRecastResultReq (id) -> RuneAbandonRecastResultResp (10279)
+            rid = int(req.get("id", 0))
+            robj = next((r for r in self.save.data.get("runes", []) if int(r.get("id", 0)) == rid), None)
+            if robj:
+                robj["recast_attr_nos"] = []
+                robj["recast_skill_nos"] = []
+                self.save.save()
+            replies.append((10279, {"id": rid, "rune": robj} if robj else {"id": rid}))
+        elif pid == 10243:  # RuneComposeReq (ids[]) -> RuneComposeResp (10244) (Ghép nâng bậc Hổ Phù theo TigerPendant_Synthesis)
+            ids = [int(x) for x in (req.get("ids") or [])]
+            runes = self.save.data.setdefault("runes", [])
+            src_runes = [r for r in runes if int(r.get("id", 0)) in ids]
+            cost_changed = False
+            success = True
+            new_rune = None
+            fail_ret: list[dict[str, Any]] = []
+            if src_runes:
+                q = int((self.cfg.runes.get(int(src_runes[0]["no"])) or {}).get("quality") or 1)
+                syn = next((r for r in self.cfg.rune_synthesis.values() if int(r.get("quality") or 0) == q and int(r.get("number") or 0) == len(src_runes)), None)
+                if syn:
+                    if self.save.consume_csv_cost(syn.get("cost")):
+                        cost_changed = True
+                    rate = int(syn.get("success") or 10000)
+                    success = random.randint(1, 10000) <= rate
+                    get_no = int(syn.get("get") or (int(src_runes[0]["no"]) + 1))
+                else:
+                    get_no = min(10005, int(src_runes[0]["no"]) + 1)
+                rm_set = set(ids)
+                self.save.data["runes"] = [r for r in runes if int(r.get("id", 0)) not in rm_set]
+                if success:
+                    ra, rs = self._roll_rune(get_no)
+                    new_rune = {"id": self.save.alloc_uid(), "no": get_no, "attr_nos": ra, "skill_nos": rs, "status": 0, "recast_attr_nos": [], "recast_skill_nos": [], "lock_attr": [], "lock_skill": []}
+                    self.save.data["runes"].append(new_rune)
+                else:
+                    lucky = int((syn or {}).get("lucky") or 10)
+                    self.save.data["rune_compose_value"] = int(self.save.data.get("rune_compose_value", 0)) + lucky
+                    fail_ret = self._grant_csv_items((syn or {}).get("returnable"))
+                    if fail_ret:
+                        cost_changed = True
+                self.save.save()
+            cv = int(self.save.data.get("rune_compose_value", 0))
+            resp_c: dict[str, Any] = {"ids": ids, "success": success, "compose_value": cv, "fail_return": fail_ret}
+            if new_rune:
+                resp_c["new_rune"] = new_rune
+            replies.append((10244, resp_c))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+        elif pid == 10272:  # RuneOneKeyComposeReq (ids[], target_rune_no, target_rune_amount) -> 10273
+            ids = [int(x) for x in (req.get("ids") or [])]
+            tno = int(req.get("target_rune_no", 10005))
+            tamt = max(1, int(req.get("target_rune_amount", 1)))
+            rm_set = set(ids)
+            self.save.data["runes"] = [r for r in self.save.data.get("runes", []) if int(r.get("id", 0)) not in rm_set]
+            added = []
+            for _ in range(tamt):
+                ra, rs = self._roll_rune(tno)
+                nr = {"id": self.save.alloc_uid(), "no": tno, "attr_nos": ra, "skill_nos": rs, "status": 0, "recast_attr_nos": [], "recast_skill_nos": [], "lock_attr": [], "lock_skill": []}
+                self.save.data["runes"].append(nr)
+                added.append(nr)
+            self.save.save()
+            replies.append((10273, {"ids": ids, "add_rune_list": added}))
+        elif pid == 10261:  # RuneComposeValueExchangeReq -> 10262
+            cv = max(0, int(self.save.data.get("rune_compose_value", 0)) - 100)
+            self.save.data["rune_compose_value"] = cv
+            ra, rs = self._roll_rune(10005)
+            nr = {"id": self.save.alloc_uid(), "no": 10005, "attr_nos": ra, "skill_nos": rs, "status": 0, "recast_attr_nos": [], "recast_skill_nos": [], "lock_attr": [], "lock_skill": []}
+            self.save.data.setdefault("runes", []).append(nr)
+            self.save.save()
+            replies.append((10262, {"compose_value": cv, "rune": nr}))
+        elif pid == 10245:  # RuneDecomposeReq (id) -> RuneDecomposeResp (10246)
+            rid = int(req.get("id", 0))
+            runes = self.save.data.get("runes", [])
+            robj = next((r for r in runes if int(r.get("id", 0)) == rid), None)
+            ret: list[dict[str, Any]] = []
+            if robj:
+                rcfg = self.cfg.runes.get(int(robj.get("no", 0))) or {}
+                ret = self._grant_csv_items(rcfg.get("decomposes"))
+                self.save.data["runes"] = [r for r in runes if int(r.get("id", 0)) != rid]
+                self.save.save()
+            replies.append((10246, {"id": rid, "return_resources": ret}))
+            if ret:
+                replies.append((514, self.save.build_all_props_resp()))
         elif pid == 10276:  # RuneLockReq (id, lock_attr, lock_skill) -> RuneLockResp (10277)
             rid = int(req.get("id", 0))
             la = [int(x) for x in (req.get("lock_attr") or [])]
@@ -1039,15 +1305,17 @@ class OfflineGameRouter:
             replies.append((26884, self.save.build_treasure_info_resp()))
         elif pid == 26881:  # UnlockTreasureReq (treasure_no) -> UnlockTreasureResp (26882)
             tno = int(req.get("treasure_no", 0))
-            trow = self.cfg.treasures.get(tno) or {}
+            base_no = (tno // 1000) * 1000 if tno >= 500000 else tno
+            trow = self.cfg.treasures.get(base_no) or self.cfg.treasures.get(tno) or {}
             cost_changed = False
             if trow and self.save.consume_csv_cost(trow.get("unlock_cost")):
                 cost_changed = True
-            existing = next((t for t in self.save.data.get("treasures", []) if int(t.get("no", 0)) // 1000 == tno // 1000), None)
+            existing = next((t for t in self.save.data.get("treasures", []) if (int(t.get("no", 0)) // 1000) * 1000 == base_no), None)
             if existing:
+                existing["no"] = base_no
                 tobj = existing
             else:
-                tobj = {"id": self.save.alloc_uid(), "no": tno, "lv": 1, "star": int(trow.get("star_rating") or 0), "hero_id": 0, "resonance_id": 0}
+                tobj = {"id": self.save.alloc_uid(), "no": base_no, "lv": 1, "star": 0, "hero_id": 0, "resonance_id": 0}
                 self.save.data.setdefault("treasures", []).append(tobj)
             self.save.save()
             replies.append((26882, {"treasure": tobj}))
@@ -1081,14 +1349,15 @@ class OfflineGameRouter:
             new_star = 1
             cost_changed = False
             if tobj:
-                cur_no = int(tobj.get("no", 0))
-                trow = self.cfg.treasures.get(cur_no) or {}
-                if self.save.consume_csv_cost(trow.get("cost")):
-                    cost_changed = True
-                if (cur_no + 1) in self.cfg.treasures:
-                    tobj["no"] = cur_no + 1
-                tobj["star"] = int(tobj.get("star", 0)) + 1
-                new_star = tobj["star"]
+                base_no = (int(tobj.get("no", 0)) // 1000) * 1000
+                tobj["no"] = base_no  # Client always expects base model_id in Treasure.no!
+                cur_star = int(tobj.get("star", 0))
+                if (base_no + cur_star + 1) in self.cfg.treasures:
+                    trow = self.cfg.treasures.get(base_no + cur_star) or {}
+                    if self.save.consume_csv_cost(trow.get("cost")):
+                        cost_changed = True
+                    tobj["star"] = cur_star + 1
+                new_star = int(tobj["star"])
                 self.save.save()
             replies.append((26888, {"id": tid, "star": new_star, "trammel_map": {}}))
             if cost_changed:

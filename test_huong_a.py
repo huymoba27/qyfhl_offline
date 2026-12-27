@@ -53,18 +53,44 @@ def main() -> None:
         mat_before = prop_num(save, 110020)
         r_hd = send(router, 10274, {"id": rid})[10275]
         assert r_hd["rune"]["no"] == 10006 and prop_num(save, 110020) < mat_before
+        # Hardening 10006 -> 10007 -> 10008 (skill 1 +1 lv, skill 2 +1 lv)
+        sk0_before = r_hd["rune"]["skill_nos"][0]
+        r_hd2 = send(router, 10274, {"id": rid})[10275]
+        assert r_hd2["rune"]["no"] == 10007 and r_hd2["rune"]["skill_nos"][0] != sk0_before
+        r_hd3 = send(router, 10274, {"id": rid})[10275]
+        assert r_hd3["rune"]["no"] == 10008
+
+        # Lock attr[0] + Recast (10247) -> verify locked attr preserved + cost deducted -> Save (10257) + Abandon (10278)
+        locked_a = r_hd3["rune"]["attr_nos"][0]
+        send(router, 10276, {"id": rid, "lock_attr": [locked_a], "lock_skill": []})
+        rc_mat0 = prop_num(save, 110019)
+        r_rc = send(router, 10247, {"id": rid})[10248]
+        assert r_rc["recast_attr_nos"][0] == locked_a and len(r_rc["recast_skill_nos"]) >= 2
+        assert prop_num(save, 110019) < rc_mat0
+        r_sv = send(router, 10257, {"id": rid})[10258]
+        assert r_sv["attr_nos"] == r_rc["recast_attr_nos"]
+        # Lucky Recast (10259) guarantees chosen skill
+        r_lk = send(router, 10259, {"id": rid, "choose_skill_no": 76})[10260]
+        assert r_lk["recast_skill_nos"][0] == 76
+        send(router, 10278, {"id": rid})  # Abandon
+
+        # Decompose second rune (10245) returns 110019
+        rid2 = int(r_info["rune_list"][1]["id"])
+        r_dec = send(router, 10245, {"id": rid2})[10246]
+        assert len(r_dec["return_resources"]) >= 1
+
         ce_r2 = save.data["profile"]["max_ce"]
-        assert ce_r2 > ce_r1, f"Rune hardening did not raise CE: {ce_r1} -> {ce_r2}"
+        assert ce_r2 > ce0, f"Rune flow CE fail: {ce0} -> {ce_r2}"
         send(router, 10264, {"id": rid, "hero_id": hid})
         assert save.get_hero(hid)["rune_list"][0] == 0
-        send(router, 10249, {"id": rid, "hero_id": hid, "index": 0})
-        print(f"[PASS] 1. HỔ PHÙ (Rune): Dress + Hardening (10005->10006) | CE {ce0:,} -> {ce_r1:,} -> {ce_r2:,}")
+        send(router, 10249, {"id": rid, "hero_id": hid, "index": 1})
+        print(f"[PASS] 1. HỔ PHÙ (Rune): Dress + Hardening (10005->10008) + Lock/Recast/Save/Lucky/Decompose | CE {ce0:,} -> {ce_r1:,} -> {ce_r2:,}")
 
-        # 2. BẢO VẬT (Treasure): Unlock (deducts 500000) -> Wear -> LvUp (deducts 100029) -> StarUp
+        # 2. BẢO VẬT (Treasure): Unlock (deducts 500000) -> Wear -> LvUp (deducts 100029) -> StarUp (no stays 500000!)
         pc_before = prop_num(save, 500000)
         t_un = send(router, 26881, {"treasure_no": 500000})[26882]["treasure"]
         tid = int(t_un["id"])
-        assert prop_num(save, 500000) < pc_before
+        assert int(t_un["no"]) == 500000 and prop_num(save, 500000) < pc_before
         send(router, 26897, {"hero_id": hid, "treasure_id": tid})
         ce_t1 = save.data["profile"]["max_ce"]
         assert ce_t1 > ce_r2, f"Treasure wear did not raise CE: {ce_r2} -> {ce_t1}"
@@ -73,6 +99,8 @@ def main() -> None:
         send(router, 26885, {"id": tid})
         assert prop_num(save, 100029) < exp_before
         send(router, 26887, {"id": tid})
+        tobj_after = next(t for t in save.data["treasures"] if t["id"] == tid)
+        assert tobj_after["no"] == 500000 and tobj_after["star"] == 1, f"Treasure no mutated: {tobj_after}"
         ce_t2 = save.data["profile"]["max_ce"]
         assert ce_t2 > ce_t1, f"Treasure LvUp+StarUp did not raise CE: {ce_t1} -> {ce_t2}"
         print(f"[PASS] 2. BẢO VẬT (Treasure): Unlock + Wear + LvUp + StarUp | CE {ce_r2:,} -> {ce_t1:,} -> {ce_t2:,}")
