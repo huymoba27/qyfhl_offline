@@ -40,8 +40,8 @@ def main() -> None:
     # Dedicated 5v5 All-10 Linh/Hon showcase verifying ALL 4 LAYERS (Base S1-S6 + LinhSkill + GodWeapon + Red AntiqueSuit) trigger cleanly!
     def _red_suit_collection(mid: int) -> dict[str, int]:
         red_sid = next((sid for sid, sr in cfg.antique_suits.items() if str(sr.get("suit_skill")) == "1" and int(sr.get("hero_id") or 0) == mid), 0)
-        pieces = [int(ano) for ano, ar in cfg.antiques.items() if int(ar.get("suit_id") or 0) == red_sid][:4]
-        return {str(i + 1): p for i, p in enumerate(pieces)}
+        pieces = [int(ano) for ano, ar in cfg.antiques.items() if int(ar.get("suit_id") or 0) == red_sid]
+        return {str(i + 1): pieces[i % len(pieces)] for i in range(4)} if pieces else {}
 
     d10 = copy.deepcopy(save.data)
     d10["heroes"] = [

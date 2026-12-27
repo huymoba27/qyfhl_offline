@@ -392,8 +392,8 @@ class BattleEngine:
             dmg_bonus=dmg_bonus,
             dmg_reduce=dmg_reduce,
             nuqi=50,
-            armor=int(max_hp * 0.20),
-            shield=int(max_hp * 0.10),
+            armor=0,
+            shield=0,
             control_absorb=1,
             normal_skill=normal_sk,
             rage_skill=rage_sk,
@@ -409,12 +409,13 @@ class BattleEngine:
         if self.cfg.heroes and hno not in self.cfg.heroes:
             hno = next((k for k in self.cfg.heroes if 460000 <= k < 480000), 451405)
         lv = int(scale_lv if scale_lv is not None else eh.get("lv", 220))
+        is_mirror = scale_lv is not None
         fake_hero: dict[str, Any] = {
             "id": uid,
             "no": hno,
             "lv": lv,
-            "god_weapon_lv": int(eh.get("god_weapon_lv", min(20, lv // 15))),
-            "soul_skill_lv": int(eh.get("soul_skill_lv", 6)),
+            "god_weapon_lv": int(eh.get("god_weapon_lv", 0 if is_mirror else min(20, lv // 15))),
+            "soul_skill_lv": int(eh.get("soul_skill_lv", 0 if is_mirror else 6)),
             "life_star_lvl": min(5, lv // 50),
         }
         if "antique_tier" in eh:
@@ -1378,7 +1379,13 @@ class BattleEngine:
                         dead.append(low_e.uid)
                         killed_any = True
 
-            # Target reactive procs on being hit (Hoàng Quyền, Liệt Thạch, Tôn Quyền lv5, Trương Phi Antique d1, Gia Cát Quả Antique d0, Triệu Vân lv3/7)
+            # 460200 Antique d0: when Gia Cát Quả is hit, 50% apply [Phù Lục] to attacker
+            if t.model_id == 460200 and t.antique_tier >= 1 and self.rng.random() < 0.50:
+                ant_triggered.add(460200)
+                actor.phuluc_stacks += 1
+                bchanges.append(buffs.apply(t, actor, "talisman", 2, 1.0))
+
+            # Target reactive procs on being hit (Hoàng Quyền, Liệt Thạch, Tôn Quyền lv5, Trương Phi Antique d1, Triệu Vân lv3/7)
             if t.alive:
                 # 460700 Ling lv1/7 [Hoàng Quyền] reflect
                 if t.has_buff("hoang_quyen"):
@@ -1402,11 +1409,6 @@ class BattleEngine:
                     ant_triggered.add(460900)
                     t.ant_proc_round += 1
                     eff_items.extend(self._apply_damage(t, actor, int(t.max_hp * 0.15), False, effect_id=9, allies=allies, enemies=enemies, ling_trig=ling_triggered, ant_trig=ant_triggered))
-                # 460200 Antique d0: when Gia Cát Quả is hit, 50% apply [Phù Lục] to attacker
-                if t.model_id == 460200 and t.antique_tier >= 1 and self.rng.random() < 0.50:
-                    ant_triggered.add(460200)
-                    actor.phuluc_stacks += 1
-                    bchanges.append(buffs.apply(t, actor, "talisman", 2, 1.0))
                 # 460900 Ling lv2/7/8: [Liệt Thạch Kinh Sa] procs when marked target is hit
                 if t.lietsach_stacks > 0:
                     zf_a = next((a for a in allies if a.alive and a.model_id == 460900 and a.soul_skill_lv >= 2), None)
