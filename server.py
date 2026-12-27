@@ -492,7 +492,7 @@ class OfflineGameRouter:
                 self.save.add_prop(6, pno, -50 * amt)
                 hero_no = pno + 5 if (pno + 5) in self.cfg.heroes else pno
                 for _ in range(amt):
-                    nh = self.save.add_hero(hero_no, lv=1, god_weapon_lv=0)
+                    nh = self.save.add_hero(hero_no, lv=1, god_weapon_lv=-1)
                     granted_b.append({"type": 7, "no": hero_no, "num": 1, "id": [nh["id"]]})
             self.save.save()
             replies.append((521, {"base_data": granted_b}))
@@ -819,13 +819,13 @@ class OfflineGameRouter:
         elif pid == 12545:  # UnlockGodWeaponReq (hero_id) -> UnlockGodWeaponResp (12546)
             hid = int(req.get("hero_id", 0))
             h = self.save.get_hero(hid)
-            new_lv = 1
+            new_lv = 0
             if h:
                 hrow = self.cfg.heroes.get(int(h["no"])) or {}
                 gw_row = self.stats.god_weapon_by_hero.get(str(hrow.get("model_id") or ""))
                 if gw_row:
                     self.save.consume_csv_cost(gw_row.get("unlock"))
-                h["god_weapon_lv"] = max(1, int(h.get("god_weapon_lv", 0)))
+                h["god_weapon_lv"] = max(0, int(h.get("god_weapon_lv", -1)))
                 new_lv = h["god_weapon_lv"]
                 self.save.save()
             replies.append((12546, {"lv": new_lv, "hero_id": hid}))
@@ -840,13 +840,13 @@ class OfflineGameRouter:
             h = self.save.get_hero(hid)
             new_lv = 1
             if h:
-                cur_lv = int(h.get("god_weapon_lv", 0))
+                cur_lv = int(h.get("god_weapon_lv", -1))
                 hrow = self.cfg.heroes.get(int(h["no"])) or {}
                 prof = int(hrow.get("profession") or 1)
-                urow = self.stats.god_weapon_upg_by_plv.get((prof, cur_lv))
+                urow = self.stats.god_weapon_upg_by_plv.get((prof, max(0, cur_lv)))
                 if urow:
                     self.save.consume_csv_cost(urow.get("consume"))
-                new_lv = min(40, cur_lv + 1)
+                new_lv = 0 if cur_lv < 0 else min(40, cur_lv + 1)
                 h["god_weapon_lv"] = new_lv
                 self.save.save()
             replies.append((12548, {"lv": new_lv}))
@@ -860,7 +860,7 @@ class OfflineGameRouter:
             hid = int(req.get("hero_id", 0))
             h = self.save.get_hero(hid)
             if h:
-                h["god_weapon_lv"] = 0
+                h["god_weapon_lv"] = -1
                 self.save.save()
             replies.append((12550, {"hero_id": hid, "pay_back_list": []}))
             if h:
@@ -2387,7 +2387,7 @@ def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any], 
                 h = router.save.add_hero(
                     int(body["no"]),
                     int(body.get("lv", 450)),
-                    int(body.get("god_weapon_lv", 0)),
+                    int(body.get("god_weapon_lv", -1)),
                     soul_skill_lv=int(body["soul_skill_lv"]) if body.get("soul_skill_lv") is not None else None,
                 )
                 self._send_json({"ok": True, "hero": h})

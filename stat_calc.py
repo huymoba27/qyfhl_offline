@@ -415,7 +415,8 @@ class StatCalculator:
     def calc_hero(self, hero: dict[str, Any], global_attrs: dict[int, float], save_data: dict[str, Any] | None = None) -> dict[str, Any]:
         hno = int(hero.get("no", 0))
         lv = max(1, int(hero.get("lv", 1)), int(hero.get("sharelv", 0)))
-        gw = max(0, int(hero.get("god_weapon_lv", 0)), int(hero.get("share_god_weapon_lv", 0)))
+        _share_gw = int(hero.get("share_god_weapon_lv", 0))
+        gw = max(int(hero.get("god_weapon_lv", -1)), _share_gw if _share_gw > 0 else -1)
         ss = max(0, int(hero.get("soul_skill_lv", 0)))
         awak = max(0, int(hero.get("life_star_lvl", 0)), int(hero.get("link_life_star_lvl", 0)))
 
@@ -463,22 +464,23 @@ class StatCalculator:
                 if cnt >= req_num:
                     merge_attrs(raw, parse_attr_str(tz_row.get("attribute")))
 
-        # GodWeapon (equip_Weapon + equip_Weapon_Upgrade)
-        if gw > 0:
+        # GodWeapon (equip_Weapon + equip_Weapon_Upgrade): -1 = locked, 0+ = unlocked
+        if gw >= 0:
             urow = self.god_weapon_upg_by_plv.get((prof, gw))
             if urow:
                 merge_attrs(raw, parse_attr_str(urow.get("attribute")))
-            else:
+            elif gw > 0:
                 raw[1] = raw.get(1, 0.0) + gw * 1200.0
                 raw[3] = raw.get(3, 0.0) + gw * 12000.0
             gw_row = self.god_weapon_by_hero.get(mid)
             if gw_row and gw_row.get("attr"):
+                talent_lv = int(urow.get("talent_level") or 1) if urow else max(1, gw)
                 # Format: '1_0:9:1000|2_0:12:300|...'
                 for seg in str(gw_row["attr"]).split("|"):
                     if "_" in seg:
                         lv_part, attr_part = seg.split("_", 1)
                         try:
-                            if gw >= int(lv_part):
+                            if talent_lv >= int(lv_part):
                                 merge_attrs(raw, parse_attr_str(attr_part))
                         except ValueError:
                             pass

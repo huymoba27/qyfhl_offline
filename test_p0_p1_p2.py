@@ -47,7 +47,7 @@ def main() -> None:
         print("[PASS] P0.1 Sanitize junk wraiths & beasts")
 
         # Add a VN hero (Tân Hiến Anh 410305, has GodWeapon in equip_Weapon!) and put on Team 1
-        h = router.save.add_hero(410305, lv=1, god_weapon_lv=0)
+        h = router.save.add_hero(410305, lv=1, god_weapon_lv=-1)
         hid = h["id"]
         send_req(router, 1539, {"type": 1, "lineup_info": [{"lineup_id": 1, "hero_id": hid}], "array_id": 1})
         ce0 = router.stats.build_hero_attr_login_resp(router.save.data)["role_power"]
@@ -111,12 +111,12 @@ def main() -> None:
         router.save.set_free_cost(False)
         stone_before = next(p["num"] for p in router.save.data["props"] if p["no"] == 200315)
         r_ugw = send_req(router, 12545, {"hero_id": hid})
-        assert 12546 in r_ugw and r_ugw[12546]["lv"] == 1
+        assert 12546 in r_ugw and r_ugw[12546]["lv"] == 0
         stone_after_unlock = next(p["num"] for p in router.save.data["props"] if p["no"] == 200315)
         assert stone_after_unlock < stone_before, "Free-Cost=OFF did not deduct GodWeapon unlock stone 200315"
 
         r_gwup = send_req(router, 12547, {"hero_id": hid})
-        assert 12548 in r_gwup and r_gwup[12548]["lv"] == 2
+        assert 12548 in r_gwup and r_gwup[12548]["lv"] == 1
         ce_g1 = router.stats.build_hero_attr_login_resp(router.save.data)["role_power"]
         assert ce_g1 > ce_g0, f"GodWeapon upgrade did not raise CE: {ce_g0} -> {ce_g1}"
 
@@ -126,7 +126,7 @@ def main() -> None:
         send_req(router, 12547, {"hero_id": hid})
         assert next(p["num"] for p in router.save.data["props"] if p["no"] == 200315) == stone_fc
         r_gwr = send_req(router, 12549, {"hero_id": hid})
-        assert 12550 in r_gwr and router.save.get_hero(hid)["god_weapon_lv"] == 0
+        assert 12550 in r_gwr and router.save.get_hero(hid)["god_weapon_lv"] == -1
         print(f"[PASS] P2.2 GodWeapon Unlock/UpLv/Reset + Free-Cost toggle (CE {ce_g0} -> {ce_g1}, stones {stone_before} -> {stone_after_unlock})")
 
     print("ALL_P0_P1_P2_CONTRACT_TESTS_PASSED")

@@ -80,11 +80,11 @@
     </div>
 
     <div class="card">
-      <h2>2. Tướng (Heroes) — Mặc định Thần Binh = 0</h2>
+      <h2>2. Tướng (Heroes) — Thần Binh: -1 = chưa mở, 0+ = đã mở</h2>
       <div class="row">
         <select id="selHeroAdd" style="min-width:200px"></select>
         <span class="lbl">LV</span><input id="inpHeroLv" type="number" value="1" style="width:65px" />
-        <span class="lbl">Thần Binh</span><input id="inpHeroGw" type="number" value="0" style="width:58px" />
+        <span class="lbl">Thần Binh</span><input id="inpHeroGw" type="number" value="-1" style="width:58px" />
         <span class="lbl">Linh Kỹ</span><input id="inpHeroSs" type="number" value="0" style="width:55px" />
         <button class="gold" onclick="addHero()">+ Thêm Tướng</button>
       </div>
@@ -338,7 +338,7 @@ function renderHeroes() {
       <td>${h.id}</td>
       <td><strong>${heroNameMap[h.no] || h.no}</strong> <span class="lbl">(${h.no})</span></td>
       <td><input id="hlv_${h.id}" type="number" value="${h.lv}" style="width:65px" /></td>
-      <td><input id="hgw_${h.id}" type="number" value="${h.god_weapon_lv || 0}" style="width:55px" /></td>
+      <td><input id="hgw_${h.id}" type="number" value="${h.god_weapon_lv ?? -1}" style="width:55px" /></td>
       <td><input id="hss_${h.id}" type="number" value="${h.soul_skill_lv || 0}" style="width:50px" /></td>
       <td style="white-space:nowrap">
         <button class="sm" onclick="saveHero(${h.id})">Lưu</button>
@@ -352,7 +352,7 @@ function renderHeroes() {
 async function addHero() {
   const no = Number(document.getElementById('selHeroAdd').value);
   const lv = Number(document.getElementById('inpHeroLv').value || 1);
-  const god_weapon_lv = Number(document.getElementById('inpHeroGw').value || 0);
+  const god_weapon_lv = Number(document.getElementById('inpHeroGw').value ?? -1);
   const soul_skill_lv = Number(document.getElementById('inpHeroSs').value || 0);
   await api('/api/hero/add', { no, lv, god_weapon_lv, soul_skill_lv });
   await maybeSync();
