@@ -46,14 +46,14 @@ def make_default_save() -> dict[str, Any]:
         ],
         # Core 1: Heroes (modeled after top meta team from real captures, maxed Linh Ky / Soul Skill lv 6)
         "heroes": [
-            {"id": 1001, "no": 470119, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 40, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
-            {"id": 1002, "no": 460719, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 40, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
-            {"id": 1003, "no": 460919, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 40, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
-            {"id": 1004, "no": 460519, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 40, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
-            {"id": 1005, "no": 460419, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 40, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
-            {"id": 1006, "no": 460819, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 40, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
-            {"id": 1007, "no": 460319, "lv": 450, "lock": False, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 40, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
-            {"id": 1008, "no": 460619, "lv": 450, "lock": False, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 40, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
+            {"id": 1001, "no": 470119, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 0, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
+            {"id": 1002, "no": 460719, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 0, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
+            {"id": 1003, "no": 460919, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 0, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
+            {"id": 1004, "no": 460519, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 0, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
+            {"id": 1005, "no": 460419, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 0, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
+            {"id": 1006, "no": 460819, "lv": 450, "lock": True, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 0, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [5001, 5002], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
+            {"id": 1007, "no": 460319, "lv": 450, "lock": False, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 0, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
+            {"id": 1008, "no": 460619, "lv": 450, "lock": False, "weapon_list": [210401, 220401, 230401, 240401], "god_weapon_lv": 0, "star_stage": [1, 2, 3, 4], "skin_no": 0, "wraiths_list": [], "soul_skill_lv": 6, "life_star_lvl": 10, "hyperlink_lv": 5},
         ],
         # Core 2: Stratagems (Cẩm nang)
         "stratagems": {
@@ -168,7 +168,7 @@ class SaveManager:
     def get_hero(self, uid: int) -> dict[str, Any] | None:
         return next((h for h in self.data.get("heroes", []) if int(h["id"]) == int(uid)), None)
 
-    def add_hero(self, hero_no: int, lv: int = 450, god_weapon_lv: int = 40, soul_skill_lv: int | None = None) -> dict[str, Any]:
+    def add_hero(self, hero_no: int, lv: int = 450, god_weapon_lv: int = 0, soul_skill_lv: int | None = None) -> dict[str, Any]:
         is_special = int(hero_no) >= 460000
         h = {
             "id": self.alloc_uid(),
@@ -188,7 +188,7 @@ class SaveManager:
         self.save()
         return h
 
-    def upgrade_hero(self, uid: int, lv: int | None = None, no: int | None = None, god_weapon_lv: int | None = None) -> dict[str, Any] | None:
+    def upgrade_hero(self, uid: int, lv: int | None = None, no: int | None = None, god_weapon_lv: int | None = None, soul_skill_lv: int | None = None) -> dict[str, Any] | None:
         h = self.get_hero(uid)
         if not h:
             return None
@@ -197,7 +197,9 @@ class SaveManager:
         if no is not None:
             h["no"] = int(no)
         if god_weapon_lv is not None:
-            h["god_weapon_lv"] = int(god_weapon_lv)
+            h["god_weapon_lv"] = max(0, int(god_weapon_lv))
+        if soul_skill_lv is not None:
+            h["soul_skill_lv"] = max(0, int(soul_skill_lv))
         self.save()
         return h
 
@@ -717,7 +719,7 @@ class SaveManager:
         lineup_uids = set(int(u) for u in self.data.get("lineup", {}).get("positions", {}).values())
         for h in self.data.get("heroes", []):
             lv = int(h.get("lv", 450))
-            gw = int(h.get("god_weapon_lv", 40))
+            gw = int(h.get("god_weapon_lv", 0))
             ss = int(h.get("soul_skill_lv", 6))
             atk = float((245_000 + gw * 1_500 + ss * 8_000) * lv)
             dfn = float((105_000 + gw * 600 + ss * 3_500) * lv)

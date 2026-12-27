@@ -3,15 +3,16 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>QYFHL Offline — Core Builder & PK Sandbox</title>
+<title>QYFHL Offline — Web GM & PK Sandbox</title>
 <style>
   :root { --bg:#0f1218; --card:#171c26; --bd:#273043; --txt:#e6ecf5; --mut:#8b97ad; --acc:#f0b429; --ok:#22c55e; --err:#ef4444; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--txt); font-size:14px; }
-  header { display:flex; justify-content:space-between; align-items:center; padding:12px 20px; background:#141923; border-bottom:1px solid var(--bd); }
+  header { display:flex; justify-content:space-between; align-items:center; padding:12px 20px; background:#141923; border-bottom:1px solid var(--bd); flex-wrap:wrap; gap:8px; }
   header h1 { margin:0; font-size:17px; color:var(--acc); }
   .badge { font-size:12px; padding:4px 10px; border-radius:999px; background:#1f2937; border:1px solid var(--bd); color:#93c5fd; }
-  main { display:grid; grid-template-columns:1.25fr 1fr; gap:14px; padding:16px 20px; max-width:1400px; margin:0 auto; }
+  main { display:grid; grid-template-columns:1.2fr 1fr; gap:14px; padding:16px 20px; max-width:1480px; margin:0 auto; }
+  @media (max-width:1050px) { main { grid-template-columns:1fr; } }
   .card { background:var(--card); border:1px solid var(--bd); border-radius:10px; padding:14px; }
   h2 { margin:0 0 10px; font-size:15px; color:var(--acc); display:flex; justify-content:space-between; align-items:center; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
@@ -20,21 +21,26 @@
   button:hover { opacity:0.92; }
   button.gold { background:var(--acc); color:#111; }
   button.ok { background:var(--ok); color:#052e16; }
+  button.danger { background:var(--err); color:#fff; }
+  button.sm { padding:4px 8px; font-size:12px; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { padding:6px 8px; border-bottom:1px solid #222a3a; text-align:left; }
+  th, td { padding:5px 6px; border-bottom:1px solid #222a3a; text-align:left; }
   th { color:var(--mut); font-weight:600; }
+  .scroll { max-height:290px; overflow:auto; border:1px solid #222a3a; border-radius:6px; }
   .pill-list { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
   .pill { background:#111622; border:1px solid var(--bd); padding:4px 8px; border-radius:6px; font-size:12px; }
-  pre { background:#0b0e14; border:1px solid var(--bd); border-radius:6px; padding:10px; max-height:260px; overflow:auto; font-size:12px; color:#cbd5e1; }
-  .toast { position:fixed; bottom:18px; right:18px; background:#1e293b; border:1px solid var(--acc); color:var(--txt); padding:10px 14px; border-radius:8px; display:none; }
+  pre { background:#0b0e14; border:1px solid var(--bd); border-radius:6px; padding:10px; max-height:220px; overflow:auto; font-size:12px; color:#cbd5e1; }
+  .toast { position:fixed; bottom:18px; right:18px; background:#1e293b; border:1px solid var(--acc); color:var(--txt); padding:10px 14px; border-radius:8px; display:none; z-index:99; }
+  .lbl { font-size:12px; color:var(--mut); }
 </style>
 </head>
 <body>
 <header>
-  <h1>QYFHL Offline — Tướng · Cẩm Nang · Pet · Yêu Linh · PK Sandbox</h1>
+  <h1>QYFHL Offline — Web GM & PK Sandbox</h1>
   <div class="row" style="margin:0">
+    <span class="badge" id="modeBadge" style="color:#a7f3d0">MODE: --</span>
     <span class="badge" id="ceBadge" style="color:#fcd34d">CE: --</span>
-    <button id="btnFreeCost" onclick="toggleFreeCost()" style="padding:4px 10px;font-size:12px;background:#16a34a">Free-Cost: ON</button>
+    <button id="btnFreeCost" onclick="toggleFreeCost()" style="padding:4px 10px;font-size:12px;background:#16a34a">Free-Cost: OFF</button>
     <span class="badge" id="wsBadge">WS: ws://127.0.0.1:18888</span>
     <span class="badge" id="catBadge">Loading config...</span>
   </div>
@@ -43,32 +49,67 @@
 <main>
   <div style="display:flex; flex-direction:column; gap:14px;">
     <div class="card">
-      <h2>1. Tướng (Heroes) & Cấp / Thần Binh</h2>
+      <h2>1. Buff Vật Phẩm / Tiền Tệ Tự Do (CSV Item_ItemBase) <span id="itemCount" class="lbl"></span></h2>
       <div class="row">
-        <select id="selHeroAdd" style="min-width:220px"></select>
-        <input id="inpHeroLv" type="number" value="450" style="width:78px" title="Level" />
-        <button class="gold" onclick="addHero()">+ Thêm Tướng</button>
+        <button class="gold sm" onclick="quickBuff(1,100001,100000000)">+100M Xu</button>
+        <button class="gold sm" onclick="quickBuff(1,100002,1000000)">+1M Ngọc Bích</button>
+        <button class="gold sm" onclick="quickBuff(1,100004,100000000)">+100M EXP Tướng</button>
+        <button class="sm" onclick="quickBuff(1,100017,500000)">+500k Cống Hiến</button>
+        <button class="sm" onclick="quickBuff(2,110005,100)">+100 Chiến Thư</button>
+        <button class="sm" onclick="quickBuff(2,110018,100)">+100 Chìa Lôi Đài</button>
+        <button class="ok sm" onclick="buffChests()">🎁 Buff Rương Test</button>
       </div>
-      <table>
-        <thead><tr><th>UID</th><th>Tướng</th><th>LV</th><th>Thần Binh</th><th>Lưu</th></tr></thead>
-        <tbody id="tbHeroes"></tbody>
-      </table>
+      <div class="row">
+        <input id="inpItemSearch" type="text" placeholder="Tìm tên hoặc ID item (VD: ngọc, rương, 110001...)" style="flex:1;min-width:200px" oninput="searchItems()" />
+        <input id="inpItemQty" type="number" value="100" style="width:105px" title="Số lượng" />
+        <label class="lbl"><input id="chkAutoSync" type="checkbox" checked /> Tự sync H5</label>
+      </div>
+      <div class="row">
+        <span class="lbl">Thủ công:</span>
+        <input id="inpManType" type="number" value="2" style="width:55px" title="Type" />
+        <input id="inpManNo" type="number" placeholder="Item ID" style="width:110px" />
+        <input id="inpManNum" type="number" value="100" style="width:105px" />
+        <button class="ok sm" onclick="manualBuff()">+ Buff ID</button>
+      </div>
+      <div class="scroll" style="max-height:190px">
+        <table>
+          <thead><tr><th>ID</th><th>Type</th><th>Tên Vật Phẩm</th><th>Loại</th><th>Buff</th></tr></thead>
+          <tbody id="tbItems"></tbody>
+        </table>
+      </div>
     </div>
 
     <div class="card">
-      <h2>2. Cẩm Nang (8 slot) & 3. Pet / Thần Thú (4 slot)</h2>
+      <h2>2. Tướng (Heroes) — Mặc định Thần Binh = 0</h2>
+      <div class="row">
+        <select id="selHeroAdd" style="min-width:200px"></select>
+        <span class="lbl">LV</span><input id="inpHeroLv" type="number" value="1" style="width:65px" />
+        <span class="lbl">Thần Binh</span><input id="inpHeroGw" type="number" value="0" style="width:58px" />
+        <span class="lbl">Linh Kỹ</span><input id="inpHeroSs" type="number" value="0" style="width:55px" />
+        <button class="gold" onclick="addHero()">+ Thêm Tướng</button>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>UID</th><th>Tướng</th><th>LV</th><th>Thần Binh</th><th>Linh Kỹ</th><th>Thao tác</th></tr></thead>
+          <tbody id="tbHeroes"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. Cẩm Nang (8 slot) & Pet / Thần Thú (4 slot)</h2>
       <div class="row">
         <strong style="color:#93c5fd">Cẩm nang:</strong>
         <select id="selStrat"></select>
-        <button onclick="addStrat()">+ Lắp</button>
-        <button class="ok" onclick="saveStrats()">Lưu 8 Cẩm nang</button>
+        <button class="sm" onclick="addStrat()">+ Lắp</button>
+        <button class="ok sm" onclick="saveStrats()">Lưu 8 Cẩm nang</button>
       </div>
       <div class="pill-list" id="listStrats"></div>
       <div class="row" style="margin-top:10px">
         <strong style="color:#86efac">Pet (Thần thú):</strong>
         <select id="selBeast"></select>
-        <button onclick="addBeast()">+ Lắp</button>
-        <button class="ok" onclick="saveBeasts()">Lưu 4 Pet</button>
+        <button class="sm" onclick="addBeast()">+ Lắp</button>
+        <button class="ok sm" onclick="saveBeasts()">Lưu 4 Pet</button>
       </div>
       <div class="pill-list" id="listBeasts"></div>
     </div>
@@ -78,14 +119,13 @@
     <div class="card">
       <h2>4. Battle Engine — Test PK Offline</h2>
       <div class="row">
-        <button class="gold" onclick="playInGame()">▶ Phát Trận PK Trong Game (Chrome H5)</button>
+        <button class="gold" onclick="playInGame()">▶ Phát Trận PK Trong Game</button>
         <button onclick="runBattle()">Mô Phỏng Log</button>
-        <button class="ok" onclick="syncH5()">↻ Đồng Bộ Save Vào Game</button>
-        <button class="gold" onclick="buffChests()">🎁 Buff Rương Test</button>
-        <button style="background:#dc2626" onclick="resetClean()">🧹 Reset Acc Sạch</button>
+        <button class="ok" onclick="syncH5()">↻ Đồng Bộ Save → H5</button>
+        <button class="danger" onclick="resetClean()">🧹 Reset Acc Sạch</button>
       </div>
       <div class="row">
-        <span style="color:var(--mut);font-size:12px">Đội Địch:</span>
+        <span class="lbl">Đội Địch:</span>
         <select id="selEnemyPreset" onchange="setEnemyPreset()">
           <option value="mirror">Đội Tập (Cùng Cấp Đội Ta)</option>
           <option value="nhat_uy_vu">Nhật Uy Vũ (Top 1 · LV 453)</option>
@@ -93,20 +133,40 @@
           <option value="the_endline">The Endline (Top 3 · LV 446)</option>
           <option value="im_zkaytz">IM zKayTz (Top 4 · LV 431)</option>
         </select>
-        <span style="color:var(--mut);font-size:12px;margin-left:6px">Tốc độ PK:</span>
-        <button onclick="setSpeed(1)" style="padding:4px 9px">x1</button>
-        <button onclick="setSpeed(2)" style="padding:4px 9px">x2</button>
-        <button onclick="setSpeed(3)" style="padding:4px 9px">x3</button>
-        <button onclick="setSpeed(4)" style="padding:4px 9px">x4</button>
-        <span id="battleMeta" style="color:var(--mut); font-size:12px; margin-left:6px"></span>
+        <span class="lbl" style="margin-left:6px">Tốc độ:</span>
+        <button class="sm" onclick="setSpeed(1)">x1</button>
+        <button class="sm" onclick="setSpeed(2)">x2</button>
+        <button class="sm" onclick="setSpeed(3)">x3</button>
+        <button class="sm" onclick="setSpeed(4)">x4</button>
       </div>
-      <pre id="battleOut">Bấm "Phát Trận PK Trong Game" để mở thẳng sàn đấu 6v6 trên tab Chrome H5...</pre>
+      <div id="battleMeta" class="lbl" style="margin-bottom:6px"></div>
+      <pre id="battleOut">Bấm "Phát Trận PK Trong Game" để mở thẳng sàn đấu 6v6 trên Chrome H5...</pre>
     </div>
 
     <div class="card">
-      <h2>Yêu Linh / Nhân Hoàng & Packet Log</h2>
+      <h2>5. Chỉnh Nhanh Chinh Chiến · Võ Đài · Boss · Profile</h2>
+      <div class="row">
+        <span class="lbl">Tên:</span><input id="stName" type="text" style="width:120px" />
+        <span class="lbl">LV Acc:</span><input id="stLv" type="number" style="width:70px" />
+        <span class="lbl">VIP:</span><input id="stVip" type="number" style="width:58px" />
+      </div>
+      <div class="row">
+        <span class="lbl">Ải (risk_no):</span><input id="stRiskNo" type="number" style="width:78px" />
+        <span class="lbl">Chương:</span><input id="stChapter" type="number" style="width:65px" />
+        <span class="lbl">Boss Free:</span><input id="stWbCount" type="number" style="width:60px" />
+        <span class="lbl">Phó bản Free:</span><input id="stInstFree" type="number" style="width:60px" />
+      </div>
+      <div class="row">
+        <span class="lbl">Điểm Võ Đài:</span><input id="stArenaScore" type="number" style="width:82px" />
+        <span class="lbl">Hạng Võ Đài:</span><input id="stArenaRank" type="number" style="width:70px" />
+        <span class="lbl">Lượt Free:</span><input id="stArenaFree" type="number" style="width:60px" />
+        <button class="ok" onclick="saveStateEdit()">Lưu & Sync H5</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Yêu Linh & WS Packet Log (127.0.0.1:18888) <button class="sm" onclick="refreshAll()">Refresh</button></h2>
       <div class="pill-list" id="listWraiths"></div>
-      <h2 style="margin-top:12px">WS Packet Log (127.0.0.1:18888) <button onclick="refreshAll()" style="padding:3px 8px;font-size:11px">Refresh</button></h2>
       <pre id="pktLog">Chưa có kết nối WebSocket client...</pre>
     </div>
   </div>
@@ -120,6 +180,7 @@ let SAVE = null;
 let heroNameMap = {};
 let stratNameMap = {};
 let beastNameMap = {};
+let searchTimer = null;
 
 function toast(msg) {
   const el = document.getElementById('toast');
@@ -132,6 +193,12 @@ async function api(path, body) {
   const opt = body ? { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) } : {};
   const r = await fetch(path, opt);
   return r.json();
+}
+
+async function maybeSync() {
+  if (document.getElementById('chkAutoSync').checked) {
+    await api('/api/sync_h5', {});
+  }
 }
 
 async function init() {
@@ -159,18 +226,107 @@ async function init() {
     selB.appendChild(o);
   }
   await refreshAll();
+  await doSearchItems();
 }
 
 async function refreshAll() {
   const st = await api('/api/state');
   SAVE = st.save;
+  document.getElementById('modeBadge').textContent = 'MODE: ' + String(st.mode || 'vn').toUpperCase();
   updateFreeCostBtn();
   renderHeroes();
   renderStrats();
   renderBeasts();
   renderWraiths();
+  fillStateInputs();
   const lines = (st.recent_packets || []).map(p => `[${p.ts}] ${p.dir} ${String(p.pid).padStart(5,' ')} ${p.name} (${p.size} B)`);
   document.getElementById('pktLog').textContent = lines.length ? lines.join('\n') : 'Chưa có gói tin WS...';
+}
+
+function fillStateInputs() {
+  const p = SAVE.profile || {};
+  const r = SAVE.risk || {};
+  const a = SAVE.arena || {};
+  const w = SAVE.world_boss || {};
+  document.getElementById('stName').value = p.nick_name || '';
+  document.getElementById('stLv').value = p.lv ?? 1;
+  document.getElementById('stVip').value = p.vip_lv ?? 15;
+  document.getElementById('stRiskNo').value = r.risk_no ?? 500;
+  document.getElementById('stChapter').value = r.chapter ?? 50;
+  document.getElementById('stWbCount').value = w.remain_count ?? 3;
+  const instVals = Object.values((SAVE.instances && SAVE.instances.by_type) || {});
+  document.getElementById('stInstFree').value = instVals.length ? (instVals[0].free_times ?? 2) : 2;
+  document.getElementById('stArenaScore').value = a.self_score ?? 1000;
+  document.getElementById('stArenaRank').value = a.self_rank ?? 100;
+  document.getElementById('stArenaFree').value = a.free_times ?? 3;
+}
+
+async function saveStateEdit() {
+  const res = await api('/api/state/edit', {
+    profile: {
+      nick_name: document.getElementById('stName').value,
+      lv: Number(document.getElementById('stLv').value || 1),
+      vip_lv: Number(document.getElementById('stVip').value || 0),
+    },
+    risk: {
+      risk_no: Number(document.getElementById('stRiskNo').value || 500),
+      chapter: Number(document.getElementById('stChapter').value || 50),
+    },
+    world_boss: { remain_count: Number(document.getElementById('stWbCount').value || 0) },
+    instance_free_times: Number(document.getElementById('stInstFree').value || 0),
+    arena: {
+      self_score: Number(document.getElementById('stArenaScore').value || 1000),
+      self_rank: Number(document.getElementById('stArenaRank').value || 100),
+      free_times: Number(document.getElementById('stArenaFree').value || 0),
+    },
+  });
+  if (res.ok) {
+    await api('/api/sync_h5', {});
+    toast('Đã lưu trạng thái & sync sang Chrome H5!');
+    await refreshAll();
+  }
+}
+
+function searchItems() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(doSearchItems, 180);
+}
+
+async function doSearchItems() {
+  const q = document.getElementById('inpItemSearch').value.trim();
+  const res = await api('/api/items?limit=40&q=' + encodeURIComponent(q));
+  document.getElementById('itemCount').textContent = `${res.matched}/${res.total} item`;
+  const tb = document.getElementById('tbItems');
+  tb.innerHTML = '';
+  for (const it of res.items || []) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${it.id}</td>
+      <td>${it.type}</td>
+      <td><strong>${it.name}</strong></td>
+      <td class="lbl">${it.type_desc || ''}</td>
+      <td><button class="ok sm" onclick="quickBuff(${it.type},${it.id},Number(document.getElementById('inpItemQty').value||1))">+ Buff</button></td>
+    `;
+    tb.appendChild(tr);
+  }
+}
+
+async function quickBuff(type, no, num) {
+  const res = await api('/api/prop/add', { type, no, num });
+  if (res.ok) {
+    await maybeSync();
+    toast(`Đã buff [${type}:${no}] × ${Number(num).toLocaleString()}`);
+  } else {
+    toast('Lỗi buff item');
+  }
+}
+
+async function manualBuff() {
+  const type = Number(document.getElementById('inpManType').value || 2);
+  const no = Number(document.getElementById('inpManNo').value || 0);
+  const num = Number(document.getElementById('inpManNum').value || 0);
+  if (!no || !num) { toast('Nhập ID và số lượng hợp lệ'); return; }
+  await quickBuff(type, no, num);
 }
 
 function renderHeroes() {
@@ -180,12 +336,45 @@ function renderHeroes() {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${h.id}</td>
-      <td><strong>${heroNameMap[h.no] || h.no}</strong> <span style="color:#8b97ad">(${h.no})</span></td>
-      <td><input id="hlv_${h.id}" type="number" value="${h.lv}" style="width:70px" /></td>
-      <td><input id="hgw_${h.id}" type="number" value="${h.god_weapon_lv || 0}" style="width:60px" /></td>
-      <td><button onclick="saveHero(${h.id})">Lưu</button></td>
+      <td><strong>${heroNameMap[h.no] || h.no}</strong> <span class="lbl">(${h.no})</span></td>
+      <td><input id="hlv_${h.id}" type="number" value="${h.lv}" style="width:65px" /></td>
+      <td><input id="hgw_${h.id}" type="number" value="${h.god_weapon_lv || 0}" style="width:55px" /></td>
+      <td><input id="hss_${h.id}" type="number" value="${h.soul_skill_lv || 0}" style="width:50px" /></td>
+      <td style="white-space:nowrap">
+        <button class="sm" onclick="saveHero(${h.id})">Lưu</button>
+        <button class="danger sm" onclick="delHero(${h.id})">Xóa</button>
+      </td>
     `;
     tb.appendChild(tr);
+  }
+}
+
+async function addHero() {
+  const no = Number(document.getElementById('selHeroAdd').value);
+  const lv = Number(document.getElementById('inpHeroLv').value || 1);
+  const god_weapon_lv = Number(document.getElementById('inpHeroGw').value || 0);
+  const soul_skill_lv = Number(document.getElementById('inpHeroSs').value || 0);
+  await api('/api/hero/add', { no, lv, god_weapon_lv, soul_skill_lv });
+  await maybeSync();
+  toast(`Đã thêm tướng #${no} (TB=${god_weapon_lv})`);
+  await refreshAll();
+}
+
+async function saveHero(id) {
+  const lv = Number(document.getElementById('hlv_' + id).value);
+  const gw = Number(document.getElementById('hgw_' + id).value);
+  const ss = Number(document.getElementById('hss_' + id).value);
+  await api('/api/hero/update', { id, lv, god_weapon_lv: gw, soul_skill_lv: ss });
+  await maybeSync();
+  toast('Đã lưu tướng #' + id);
+}
+
+async function delHero(id) {
+  const res = await api('/api/hero/delete', { id });
+  if (res.ok) {
+    await maybeSync();
+    toast('Đã xóa tướng #' + id);
+    await refreshAll();
   }
 }
 
@@ -222,21 +411,6 @@ function renderWraiths() {
   }
 }
 
-async function addHero() {
-  const no = Number(document.getElementById('selHeroAdd').value);
-  const lv = Number(document.getElementById('inpHeroLv').value || 450);
-  await api('/api/hero/add', { no, lv });
-  toast('Đã thêm tướng!');
-  await refreshAll();
-}
-
-async function saveHero(id) {
-  const lv = Number(document.getElementById('hlv_' + id).value);
-  const gw = Number(document.getElementById('hgw_' + id).value);
-  await api('/api/hero/update', { id, lv, god_weapon_lv: gw });
-  toast('Đã lưu chỉ số tướng #' + id);
-}
-
 function addStrat() {
   const sno = Number(document.getElementById('selStrat').value);
   SAVE.stratagems.equipped = (SAVE.stratagems.equipped || []).slice(0, 7);
@@ -246,6 +420,7 @@ function addStrat() {
 function rmStrat(idx) { SAVE.stratagems.equipped.splice(idx, 1); renderStrats(); }
 async function saveStrats() {
   await api('/api/stratagems/save', { equipped: SAVE.stratagems.equipped });
+  await maybeSync();
   toast('Đã lưu Cẩm nang!');
 }
 
@@ -258,6 +433,7 @@ function addBeast() {
 function rmBeast(idx) { SAVE.beasts.equipped.splice(idx, 1); renderBeasts(); }
 async function saveBeasts() {
   await api('/api/beasts/save', { equipped: SAVE.beasts.equipped });
+  await maybeSync();
   toast('Đã lưu Pet!');
 }
 
@@ -282,8 +458,8 @@ async function syncH5() {
 async function buffChests() {
   const res = await api('/api/buff_chests', {});
   if (res.ok) {
-    await api('/api/sync_h5', {});
-    toast('Đã buff ' + res.added_items + ' loại rương & nguyên liệu vào Túi Đồ!');
+    await maybeSync();
+    toast('Đã buff ' + res.added_items + ' loại rương & nguyên liệu!');
   }
 }
 
@@ -292,7 +468,7 @@ async function resetClean() {
   if (res.ok) {
     await api('/api/sync_h5', {});
     await refreshAll();
-    toast('Đã reset acc sạch (đã backup save cũ) & đồng bộ vào game!');
+    toast('Đã reset acc sạch (backup save cũ) & đồng bộ H5!');
   }
 }
 
@@ -327,7 +503,7 @@ async function toggleFreeCost() {
     if (!SAVE.settings) SAVE.settings = {};
     SAVE.settings.free_cost = res.free_cost;
     updateFreeCostBtn();
-    toast(res.free_cost ? 'Đã bật Free-Cost (test miễn phí)' : 'Đã tắt Free-Cost (trừ nguyên liệu đúng CSV)');
+    toast(res.free_cost ? 'Đã bật Free-Cost' : 'Đã tắt Free-Cost (trừ CSV)');
   }
 }
 
@@ -339,7 +515,7 @@ function renderBattleSummary(res) {
     `Người thắng : ${s.winner} (win_side=${s.win_side})`,
     `Số hiệp     : ${s.rounds}`,
     `Còn sống    : Ta ${s.challenger_alive}/6  vs  Địch ${s.challenged_alive}/6`,
-    `Protobuf    : ${(res.proto_bytes||0).toLocaleString()} bytes (type=10001, hợp lệ 100%)`,
+    `Protobuf    : ${(res.proto_bytes||0).toLocaleString()} bytes`,
     ``,
     `--- Top Sát Thương ---`,
     ...(s.top_damage || []).map(x => `  [${x.side === 0 ? 'TA  ' : 'ĐỊCH'}] ${x.name.padEnd(10,' ')} DMG: ${Number(x.dmg).toLocaleString().padStart(14,' ')} | HP còn: ${Number(x.hp_left).toLocaleString()}`),

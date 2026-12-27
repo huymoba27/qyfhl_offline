@@ -2292,7 +2292,38 @@ def start_ws_server(router: OfflineGameRouter, host: str = "127.0.0.1", port: in
 
 # ========================== WEB GM / EDITOR HTTP SERVER ==========================
 
-def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
+def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any], profile_mode: str = "vn"):
+    import csv as _csv
+    import gzip as _gzip
+    import io as _io
+    from config_loader import unpack_pack_config as _unpack_pack
+
+    _item_catalog: list[dict[str, Any]] = []
+    try:
+        _raw_tbl = _unpack_pack(router.cfg.pack_path) if getattr(router.cfg, "pack_path", None) and router.cfg.pack_path.exists() else {}
+        _chunks = _raw_tbl.get("Item_ItemBase")
+        if _chunks:
+            _txt = b"".join(_gzip.decompress(c) for c in _chunks).decode("utf-8", errors="replace")
+            _rows = list(_csv.reader(_io.StringIO(_txt)))
+            if len(_rows) > 2:
+                _hdr = _rows[0]
+                _idx = {k: i for i, k in enumerate(_hdr)}
+                for _r in _rows[2:]:
+                    if not _r or len(_r) <= _idx.get("id", 0):
+                        continue
+                    _id_s = _r[_idx["id"]].strip()
+                    if not _id_s.isdigit():
+                        continue
+                    _item_catalog.append({
+                        "id": int(_id_s),
+                        "name": _r[_idx["name"]].strip() if "name" in _idx and _idx["name"] < len(_r) else _id_s,
+                        "type": int(_r[_idx["type"]].strip()) if "type" in _idx and _idx["type"] < len(_r) and _r[_idx["type"]].strip().isdigit() else 2,
+                        "type_desc": _r[_idx["type_desc"]].strip() if "type_desc" in _idx and _idx["type_desc"] < len(_r) else "",
+                        "quality": int(_r[_idx["quality"]].strip()) if "quality" in _idx and _idx["quality"] < len(_r) and _r[_idx["quality"]].strip().isdigit() else 0,
+                    })
+    except Exception:
+        pass
+
     class GMHandler(http.server.BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
             return
@@ -2328,7 +2359,21 @@ def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
                     "save": router.save.data,
                     "recent_packets": router.recent_packets[-50:],
                     "ws_port": WS_PORT,
+                    "mode": profile_mode,
                 })
+                return
+            if path == "/api/items":
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                q = (qs.get("q", [""])[0] or "").strip().lower()
+                tfilter = (qs.get("type", [""])[0] or "").strip()
+                limit = max(1, min(200, int((qs.get("limit", ["60"])[0] or "60"))))
+                res = _item_catalog
+                if tfilter.isdigit():
+                    tf = int(tfilter)
+                    res = [it for it in res if it["type"] == tf]
+                if q:
+                    res = [it for it in res if q in str(it["id"]) or q in it["name"].lower() or q in it["type_desc"].lower()]
+                self._send_json({"total": len(_item_catalog), "matched": len(res), "items": res[:limit]})
                 return
             if path == "/api/catalog":
                 self._send_json(catalog_cache)
@@ -2339,7 +2384,12 @@ def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
             path = urllib.parse.urlparse(self.path).path
             body = self._read_json()
             if path == "/api/hero/add":
-                h = router.save.add_hero(int(body["no"]), int(body.get("lv", 450)), int(body.get("god_weapon_lv", 40)))
+                h = router.save.add_hero(
+                    int(body["no"]),
+                    int(body.get("lv", 450)),
+                    int(body.get("god_weapon_lv", 0)),
+                    soul_skill_lv=int(body["soul_skill_lv"]) if body.get("soul_skill_lv") is not None else None,
+                )
                 self._send_json({"ok": True, "hero": h})
                 return
             if path == "/api/hero/update":
@@ -2348,8 +2398,66 @@ def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
                     lv=body.get("lv"),
                     no=body.get("no"),
                     god_weapon_lv=body.get("god_weapon_lv"),
+                    soul_skill_lv=body.get("soul_skill_lv"),
                 )
                 self._send_json({"ok": bool(h), "hero": h})
+                return
+            if path == "/api/hero/delete":
+                deleted = router.save.remove_heroes([int(body.get("id", 0))])
+                router.save.save()
+                self._send_json({"ok": bool(deleted), "deleted": deleted})
+                return
+            if path == "/api/prop/add":
+                items = body.get("items")
+                added = []
+                if isinstance(items, list):
+                    for it in items:
+                        pt = int(it.get("type", 2))
+                        no = int(it.get("no", 0))
+                        num = int(it.get("num", 0))
+                        if no > 0 and num != 0:
+                            router.save.add_prop(pt, no, num)
+                            added.append({"type": pt, "no": no, "num": num})
+                else:
+                    pt = int(body.get("type", 2))
+                    no = int(body.get("no", 0))
+                    num = int(body.get("num", 1))
+                    if no > 0 and num != 0:
+                        router.save.add_prop(pt, no, num)
+                        added.append({"type": pt, "no": no, "num": num})
+                if added:
+                    router.save.save()
+                self._send_json({"ok": bool(added), "added": added})
+                return
+            if path == "/api/state/edit":
+                if isinstance(body.get("profile"), dict):
+                    prof = router.save.data.setdefault("profile", {})
+                    for k in ("nick_name", "lv", "vip_lv"):
+                        if k in body["profile"]:
+                            prof[k] = str(body["profile"][k]) if k == "nick_name" else int(body["profile"][k])
+                if isinstance(body.get("risk"), dict):
+                    rk = router.save.data.setdefault("risk", {})
+                    for k in ("risk_no", "chapter", "station_boss_no", "fast_fight_count"):
+                        if k in body["risk"]:
+                            rk[k] = int(body["risk"][k])
+                if isinstance(body.get("arena"), dict):
+                    ar = router.save.data.setdefault("arena", {})
+                    for k in ("self_score", "free_times", "self_rank", "daily_key_amount"):
+                        if k in body["arena"]:
+                            ar[k] = int(body["arena"][k])
+                if isinstance(body.get("world_boss"), dict):
+                    wb = router.save.data.setdefault("world_boss", {})
+                    for k in ("remain_count", "buy_count", "today_max_hurt"):
+                        if k in body["world_boss"]:
+                            wb[k] = int(body["world_boss"][k])
+                if "instance_free_times" in body:
+                    ft = max(0, int(body["instance_free_times"]))
+                    by_type = router.save.data.setdefault("instances", {}).setdefault("by_type", {})
+                    for v in by_type.values():
+                        if isinstance(v, dict):
+                            v["free_times"] = ft
+                router.save.save()
+                self._send_json({"ok": True, "profile": router.save.data.get("profile"), "risk": router.save.data.get("risk"), "arena": router.save.data.get("arena"), "world_boss": router.save.data.get("world_boss")})
                 return
             if path == "/api/lineup/save":
                 router.save.set_lineup_positions(body.get("positions", {}))
@@ -2465,8 +2573,16 @@ def make_http_handler(router: OfflineGameRouter, catalog_cache: dict[str, Any]):
                     cdp = SimpleCDP(target["webSocketDebuggerUrl"], timeout=12.0)
                     pushed = []
                     role_id = int(router.save.data["profile"]["id"])
+                    _rk = router.save.data.get("risk") or {}
+                    _risk_pl = {
+                        "risk_no": int(_rk.get("risk_no", 500)),
+                        "chapter": int(_rk.get("chapter", 50)),
+                        "fast_fight_count": int(_rk.get("fast_fight_count", 0)),
+                        "online_seconds": 3600,
+                        "station_boss_no": int(_rk.get("station_boss_no", 50)),
+                    }
                     for pid, pl in [
-                        (4098, {"risk_no": 500, "chapter": 50, "fast_fight_count": 10, "online_seconds": 3600, "station_boss_no": 50}),
+                        (4098, _risk_pl),
                         (13842, {"building_list": [], "prosperity": 100, "station_role_id": role_id, "task_chapter": 1, "harvest_time": int(time.time()), "worker_ext_cn": 2}),
                         (514, router.save.build_all_props_resp()),
                         (5122, router.stats.build_hero_attr_login_resp(router.save.data)),
@@ -2511,7 +2627,7 @@ def main() -> None:
     print(f"[INIT] Loaded Pack_Config ({cat['pack']}): {cat['counts']}")
     router = OfflineGameRouter(schema, cfg, save)
     start_ws_server(router, "127.0.0.1", WS_PORT)
-    httpd = socketserver.ThreadingTCPServer(("127.0.0.1", HTTP_PORT), make_http_handler(router, cat))
+    httpd = socketserver.ThreadingTCPServer(("127.0.0.1", HTTP_PORT), make_http_handler(router, cat, args.mode))
     print(f"[HTTP] Web GM & PK Sandbox ready at http://127.0.0.1:{HTTP_PORT}")
     try:
         httpd.serve_forever()
