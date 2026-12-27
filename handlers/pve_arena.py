@@ -248,13 +248,13 @@ def _run_battle(
 def _ensure_risk(save: Any) -> dict[str, Any]:
     now_sec = int(time.time())
     r = save.data.setdefault("risk", {})
-    r.setdefault("risk_no", 1)
-    r.setdefault("chapter", 1)
+    r.setdefault("risk_no", 500)
+    r.setdefault("chapter", 50)
     r.setdefault("receive_pass_award_nos", [])
     r.setdefault("fast_fight_count", 0)
     r.setdefault("accumulate_begin_time", now_sec)
     r.setdefault("online_awards_no", 0)
-    r.setdefault("station_boss_no", 0)
+    r.setdefault("station_boss_no", 50)
     r.setdefault("guide_pass_nos", [])
     return r
 
