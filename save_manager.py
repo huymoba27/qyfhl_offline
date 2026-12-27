@@ -428,9 +428,22 @@ class SaveManager:
             (53, 5301001, 10),    # Hoa Tai Hắc Diệu Thạch (Yêu Linh)
             (28, 280003, 5),      # Skin Võ Thánh Cơ Giáp
             (28, 280004, 5),      # Skin Mị Thần Khống Hồn
+            # Cây Đồng (BronzeTree), Vương Miện (Crown), Cổ Vật (Antique — type=54)
+            (2, 110223, 9999),    # Nước tưới Cây Đồng
+            (1, 200501, 999999),  # Nguyên liệu nâng cấp Vương Miện
+            (54, 5411001, 5),     # Cổ Vật Thanh Đồng Kiếm
+            (54, 5412001, 5),     # Cổ Vật Lục Doanh Thuẫn
+            (54, 5413001, 5),     # Cổ Vật Hồng Anh Thương
         ]
         for pt, no, amt in pack:
             self.add_prop(pt, no, amt)
+        # Seed 2 starter VN Crowns (Crown_Crown) if empty
+        cr = self.data.setdefault("crown", {"list": [], "up_info": {}, "refine_info": {}})
+        if not cr.get("list"):
+            cr["list"] = [
+                {"crown_id": self.alloc_uid(), "crown_no": 610101, "lv": 1, "vice_attr_id": [], "wear": 0},
+                {"crown_id": self.alloc_uid(), "crown_no": 610201, "lv": 1, "vice_attr_id": [], "wear": 0},
+            ]
         # Seed 2 starter VN Runes (authentic Mã Não Hổ Phù 10005: attrGrp 107:108, skillGrp 3:2) & 2 starter VN Warpaths if empty
         if not self.data.get("runes"):
             self.data["runes"] = [
@@ -599,6 +612,22 @@ class SaveManager:
             "skin_list": copy.deepcopy(self.data.get("hero_skins", [])),
             "hero_id": int(hero_id),
             "wear_skin_no": int(h.get("skin_no", 0)) if h else 0,
+        }
+
+    def build_crown_query_resp(self) -> dict[str, Any]:
+        cr = self.data.get("crown") or {"list": [], "up_info": {}, "refine_info": {}}
+        cmap = {int(c["crown_id"]): copy.deepcopy(c) for c in cr.get("list", []) if "crown_id" in c}
+        uinfo = {int(k): int(v) for k, v in (cr.get("up_info") or {}).items() if str(k).isdigit()}
+        rinfo = {int(k): int(v) for k, v in (cr.get("refine_info") or {}).items() if str(k).isdigit()}
+        return {"crown_info": cmap, "up_info": uinfo, "refine_info": rinfo}
+
+    def build_bronze_tree_resp(self) -> dict[str, Any]:
+        bt = self.data.get("bronze_tree") or {"water_lv": 0, "cut_lv": 0}
+        return {
+            "water_lv": int(bt.get("water_lv", 0)),
+            "cut_lv": int(bt.get("cut_lv", 0)),
+            "gain_hero_reward": {},
+            "hero_star_reward": {},
         }
 
     def build_rune_info_resp(self) -> dict[str, Any]:

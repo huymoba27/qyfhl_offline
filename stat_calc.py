@@ -364,6 +364,38 @@ class StatCalculator:
             g[1] = g.get(1, 0.0) + slv * 500.0
             g[3] = g.get(3, 0.0) + slv * 4000.0
 
+        # 8) BronzeTree / Cây Đồng (BronzeTree_Water_tree)
+        bt = save_data.get("bronze_tree") or {}
+        wlv = int(bt.get("water_lv", 0))
+        if wlv > 0:
+            btrow = getattr(self.cfg, "bronze_tree", {}).get(wlv)
+            if btrow:
+                merge_attrs(g, parse_attr_str(btrow.get("attr")))
+            else:
+                g[1] = g.get(1, 0.0) + wlv * 120.0
+                g[3] = g.get(3, 0.0) + wlv * 1200.0
+
+        # 9) Crown / Vương Miện (Crown_Crown + Crown_Upgrade)
+        cr = save_data.get("crown") or {}
+        up_info = cr.get("up_info") or {}
+        for cobj in cr.get("list", []):
+            if int(cobj.get("wear", 0)) > 0:
+                crow = getattr(self.cfg, "crowns", {}).get(int(cobj.get("crown_no", 0)))
+                if crow:
+                    merge_attrs(g, parse_attr_str(crow.get("basic_attr")))
+                    part = str(crow.get("part") or "1")
+                    ulv = int(up_info.get(part, 0))
+                    if ulv > 0:
+                        g[1] = g.get(1, 0.0) + ulv * 150.0
+                        g[3] = g.get(3, 0.0) + ulv * 1500.0
+
+        # 10) JadeSeal Inscriptions (Khắc Văn Ngọc Tỷ)
+        for ins in (save_data.get("jade_seal") or {}).get("inscriptions", []):
+            ilv = int(ins.get("lv", 0))
+            if ilv > 0:
+                g[1] = g.get(1, 0.0) + ilv * 200.0
+                g[3] = g.get(3, 0.0) + ilv * 2000.0
+
         # 7) Hero Handbook / Đồ Giám Tướng (Hero_HeroBase.handbook_attr per unique model_id)
         seen_hb: set[str] = set()
         for h in save_data.get("heroes", []):
@@ -544,6 +576,47 @@ class StatCalculator:
                         srow = self.cfg.warpath_suits.get(sid)
                         if srow:
                             merge_attrs(raw, parse_attr_str(srow.get("suit_2")))
+
+            # Astrolabe / Tinh Đồ (hero.astrolabe_data -> level + Diamond_Diamonds)
+            astro = hero.get("astrolabe_data")
+            if isinstance(astro, dict) and int(astro.get("id", 0)) > 0:
+                alv = max(1, int(astro.get("level", 1)))
+                raw[1] = raw.get(1, 0.0) + alv * 350.0
+                raw[3] = raw.get(3, 0.0) + alv * 3500.0
+                for dno in (astro.get("diamond_map") or {}).values():
+                    drow = getattr(self.cfg, "diamonds", {}).get(int(dno))
+                    if drow:
+                        merge_attrs(raw, parse_attr_str(drow.get("attr")))
+
+            # Antique / Cổ Vật (hero.collection -> Antique_Antique + Antique_Suit)
+            coll = hero.get("collection") or {}
+            if coll:
+                ant_suits: dict[int, int] = defaultdict(int)
+                for ano in coll.values():
+                    arow = getattr(self.cfg, "antiques", {}).get(int(ano))
+                    if arow:
+                        merge_attrs(raw, parse_attr_str(arow.get("attr")))
+                        sid = int(arow.get("suit_id") or 0)
+                        if sid > 0:
+                            ant_suits[sid] += 1
+                for sid, cnt in ant_suits.items():
+                    srow = getattr(self.cfg, "antique_suits", {}).get(sid)
+                    if srow and srow.get("suit_attr"):
+                        for seg in str(srow["suit_attr"]).split("|"):
+                            if "_" in seg:
+                                need_s, attr_s = seg.split("_", 1)
+                                if need_s.isdigit() and cnt >= int(need_s):
+                                    merge_attrs(raw, parse_attr_str(attr_s))
+
+            # Tips Attachments / Cẩm Nang Phụ
+            for att in (save_data.get("tips_attachments") or []):
+                if int(att.get("hero_id", 0)) == int(hero["id"]):
+                    trow = self.cfg.tips.get(int(att.get("attach_tips_no", 0)))
+                    if trow:
+                        su = float(trow.get("strength_up") or 0)
+                        extra_power += int(su)
+                        raw[1] = raw.get(1, 0.0) + su * 0.10
+                        raw[3] = raw.get(3, 0.0) + su * 1.0
 
         # Apply official percentage multipliers (5..8 = base %, 9..12 = total %, in 1/10000 units)
         final_atk = raw.get(1, 1000.0) * (1.0 + raw.get(5, 0.0) / 10000.0) * (1.0 + raw.get(9, 0.0) / 10000.0)

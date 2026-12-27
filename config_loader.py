@@ -108,6 +108,10 @@ class GameConfig:
         self.jade_seal_ups: dict[int, dict[str, str]] = {}
         self.antiques: dict[int, dict[str, str]] = {}
         self.antique_suits: dict[int, dict[str, str]] = {}
+        self.crowns: dict[int, dict[str, str]] = {}
+        self.crown_upgrades: dict[int, dict[str, str]] = {}
+        self.bronze_tree: dict[int, dict[str, str]] = {}
+        self.diamonds: dict[int, dict[str, str]] = {}
         self.hero_upgrades: dict[int, dict[str, str]] = {}
         self.hero_progression: dict[int, dict[str, str]] = {}
         self.hero_stages: dict[int, dict[str, str]] = {}
@@ -189,6 +193,10 @@ class GameConfig:
             ("Dress_Hero_skin", "id", "hero_skins"),
             ("Antique_Antique", "id", "antiques"),
             ("Antique_Suit", "suit_id", "antique_suits"),
+            ("Crown_Crown", "id", "crowns"),
+            ("Crown_Upgrade", "id", "crown_upgrades"),
+            ("BronzeTree_Water_tree", "level", "bronze_tree"),
+            ("Diamond_Diamonds", "id", "diamonds"),
             ("Item_Gift", "id", "item_gifts"),
             ("General_FunctionOpen", "id", "function_open"),
             ("Attribute_Attribute", "id", "attributes"),

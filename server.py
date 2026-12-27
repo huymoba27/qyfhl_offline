@@ -1948,6 +1948,260 @@ class OfflineGameRouter:
             replies.append((18704, {"skin": sk} if sk else {}))
             replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
             replies.append((1559, self.save.build_lineup_resp()))
+        # ==================== CLUSTER 1: ASTROLABE / TINH ĐỒ (33537..33560) ====================
+        elif pid == 33537:  # ActiveHeroAstrolabeReq (hero_id, use_book_id) -> 33538
+            hid = int(req.get("hero_id", 0))
+            bid = int(req.get("use_book_id", 0))
+            h = self.save.get_hero(hid)
+            astro = {"id": self.save.alloc_uid(), "diamond_map": {}, "attr_list": [], "recast_attr_list": [], "recast_attr_count": 0, "level": 1, "skill_list": []}
+            if h:
+                if isinstance(h.get("astrolabe_data"), dict) and int(h["astrolabe_data"].get("id", 0)) > 0:
+                    astro = h["astrolabe_data"]
+                else:
+                    h["astrolabe_data"] = astro
+                    self.save.save()
+            replies.append((33538, {"hero_id": hid, "astrolabe_data": astro, "use_book_id": bid}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 33539:  # AstrolabeUpLvReq (id, target_lv) -> 33540
+            aid = int(req.get("id", 0))
+            tlv = int(req.get("target_lv", 0))
+            owner = next((h for h in self.save.data.get("heroes", []) if isinstance(h.get("astrolabe_data"), dict) and int(h["astrolabe_data"].get("id", 0)) == aid), None)
+            if owner:
+                ad = owner["astrolabe_data"]
+                cur = int(ad.get("level", 1))
+                ad["level"] = tlv if tlv > cur else (cur + 1)
+                self.save.save()
+                replies.append((33540, {"id": aid, "astrolabe_data": ad, "hero_id": int(owner["id"])}))
+                replies.append((277, {"hero_list": [owner]}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+            else:
+                replies.append((33540, {"id": aid}))
+        elif pid == 33541:  # AstrolabeResetReq (id) -> 33542
+            aid = int(req.get("id", 0))
+            owner = next((h for h in self.save.data.get("heroes", []) if isinstance(h.get("astrolabe_data"), dict) and int(h["astrolabe_data"].get("id", 0)) == aid), None)
+            if owner:
+                owner["astrolabe_data"]["level"] = 1
+                self.save.save()
+                replies.append((33542, {"id": aid, "return_resource": [], "hero_id": int(owner["id"])}))
+                replies.append((277, {"hero_list": [owner]}))
+                replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+                replies.append((1559, self.save.build_lineup_resp()))
+            else:
+                replies.append((33542, {"id": aid, "return_resource": []}))
+        elif pid == 33559:  # AstrolabeChooseSkillReq (id, hole, skill_no) -> 33560
+            aid = int(req.get("id", 0))
+            hole = max(0, int(req.get("hole", 0)))
+            sno = int(req.get("skill_no", 0))
+            owner = next((h for h in self.save.data.get("heroes", []) if isinstance(h.get("astrolabe_data"), dict) and int(h["astrolabe_data"].get("id", 0)) == aid), None)
+            if owner:
+                sks = list(owner["astrolabe_data"].get("skill_list") or [])
+                while len(sks) <= hole:
+                    sks.append(0)
+                sks[hole] = sno
+                owner["astrolabe_data"]["skill_list"] = sks
+                self.save.save()
+                replies.append((33560, {"id": aid, "hole": hole, "skill_no": sno, "hero_id": int(owner["id"])}))
+                replies.append((277, {"hero_list": [owner]}))
+            else:
+                replies.append((33560, {"id": aid, "hole": hole, "skill_no": sno}))
+        # ==================== CLUSTER 2: CROWN / VƯƠNG MIỆN (38993..39002) ====================
+        elif pid == 38993:  # CrownQueryReq -> 38994
+            replies.append((38994, self.save.build_crown_query_resp()))
+        elif pid == 38995:  # CrownWearReq (crown_info: map<part, crown_id>) -> 38996
+            cr = self.save.data.setdefault("crown", {"list": [], "up_info": {}, "refine_info": {}})
+            changed = []
+            for part_s, cid in (req.get("crown_info") or {}).items():
+                part, cid_i = int(part_s), int(cid)
+                for c in cr.get("list", []):
+                    cpart = int((self.cfg.crowns.get(int(c.get("crown_no", 0))) or {}).get("part") or 1)
+                    if cpart == part and int(c["crown_id"]) != cid_i and int(c.get("wear", 0)) > 0:
+                        c["wear"] = 0
+                        changed.append(c)
+                    elif int(c["crown_id"]) == cid_i:
+                        c["wear"] = part
+                        changed.append(c)
+            self.save.save()
+            replies.append((38996, {"crown_info": changed}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 38997:  # CrownUpgradeReq (part[]) -> 38998
+            cr = self.save.data.setdefault("crown", {"list": [], "up_info": {}, "refine_info": {}})
+            uinfo = cr.setdefault("up_info", {})
+            cost_changed = False
+            for p in (req.get("part") or [1]):
+                ps = str(int(p))
+                cur = int(uinfo.get(ps, 0))
+                urow = self.cfg.crown_upgrades.get(cur + 1) or {}
+                if self.save.consume_csv_cost(urow.get("consume") or "1:200501:18500#1:100001:37700"):
+                    cost_changed = True
+                uinfo[ps] = cur + 1
+            self.save.save()
+            replies.append((38998, {"up_info": {int(k): int(v) for k, v in uinfo.items() if str(k).isdigit()}}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 38999:  # CrownRefineReq (part) -> 39000
+            cr = self.save.data.setdefault("crown", {"list": [], "up_info": {}, "refine_info": {}})
+            rinfo = cr.setdefault("refine_info", {})
+            ps = str(int(req.get("part", 1)))
+            rinfo[ps] = int(rinfo.get(ps, 0)) + 1
+            self.save.save()
+            replies.append((39000, {"refine_info": {int(k): int(v) for k, v in rinfo.items() if str(k).isdigit()}}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 39001:  # CrownResolveReq (crown_id[]) -> 39002
+            cids = [int(x) for x in (req.get("crown_id") or [])]
+            cr = self.save.data.setdefault("crown", {"list": [], "up_info": {}, "refine_info": {}})
+            cr["list"] = [c for c in cr.get("list", []) if int(c.get("crown_id", 0)) not in set(cids)]
+            self.save.add_prop(1, 200501, 10000 * len(cids))
+            self.save.save()
+            replies.append((39002, {"crown_id": cids, "awards": [{"type": 1, "no": 200501, "num": 10000 * len(cids)}]}))
+            replies.append((514, self.save.build_all_props_resp()))
+        # ==================== CLUSTER 3: BRONZE TREE / CÂY ĐỒNG (17665..17672) ====================
+        elif pid == 17665:  # GetBronzeTreeDataReq -> 17666
+            replies.append((17666, self.save.build_bronze_tree_resp()))
+        elif pid == 17669:  # BronzeTreeUpLvReq (type, up_lv) -> 17670
+            btype = int(req.get("type", 1))
+            step = max(1, int(req.get("up_lv", 1)))
+            bt = self.save.data.setdefault("bronze_tree", {"water_lv": 0, "cut_lv": 0})
+            key = "water_lv" if btype in (0, 1) else "cut_lv"
+            cur = int(bt.get(key, 0))
+            cost_changed = False
+            for lv_i in range(cur, cur + step):
+                brow = self.cfg.bronze_tree.get(lv_i) or {}
+                if self.save.consume_csv_cost(brow.get("consume") or "2:110223:10"):
+                    cost_changed = True
+            bt[key] = cur + step
+            self.save.save()
+            replies.append((17670, {"type": btype, "lv": bt[key], "consume_list": []}))
+            if cost_changed:
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 17671:  # BronzeTreeHeroDataReq -> 17672
+            replies.append((17672, {"hero_data": {}}))
+        # ==================== CLUSTER 4: ANTIQUE / CỔ VẬT (37392..37399) ====================
+        elif pid == 37392:  # CollectionWearReq (hero_id, index, no) -> 37393
+            hid = int(req.get("hero_id", 0))
+            idx = int(req.get("index", 1))
+            ano = int(req.get("no", 0))
+            h = self.save.get_hero(hid)
+            rep = 0
+            if h and ano > 0:
+                coll = {int(k): int(v) for k, v in (h.get("collection") or {}).items()}
+                rep = coll.get(idx, 0)
+                if rep:
+                    self.save.add_prop(54, rep, 1)
+                coll[idx] = ano
+                self.save.add_prop(54, ano, -1)
+                h["collection"] = coll
+                self.save.save()
+            replies.append((37393, {"hero_id": hid, "index": idx, "no": ano, "replace_no": rep}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 37394:  # CollectionTakeOffReq (hero_id, index) -> 37395
+            hid = int(req.get("hero_id", 0))
+            idx = int(req.get("index", 1))
+            h = self.save.get_hero(hid)
+            old_no = 0
+            if h:
+                coll = {int(k): int(v) for k, v in (h.get("collection") or {}).items()}
+                old_no = coll.pop(idx, 0)
+                if old_no:
+                    self.save.add_prop(54, old_no, 1)
+                h["collection"] = coll
+                self.save.save()
+            replies.append((37395, {"hero_id": hid, "index": idx, "take_off_no": old_no}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 37398:  # CollectionOneKeyTakeOffReq (hero_id) -> 37399
+            hid = int(req.get("hero_id", 0))
+            h = self.save.get_hero(hid)
+            rm_nos = []
+            if h:
+                coll = h.get("collection") or {}
+                rm_nos = [int(v) for v in coll.values() if int(v) > 0]
+                for ano in rm_nos:
+                    self.save.add_prop(54, ano, 1)
+                h["collection"] = {}
+                self.save.save()
+            replies.append((37399, {"hero_id": hid, "take_off_nos": rm_nos}))
+            if h:
+                replies.append((277, {"hero_list": [h]}))
+                replies.append((514, self.save.build_all_props_resp()))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        # ==================== CLUSTER 5: TIPS ATTACH / WARPATH COMPOSE / JADE INSCRIPTION ====================
+        elif pid == 870:  # TipsAttachmentReq (hero_id, master_tips_no, attach_tips_no, take_off_hero_id) -> 871
+            hid = int(req.get("hero_id", 0))
+            mno = int(req.get("master_tips_no", 0))
+            ano = int(req.get("attach_tips_no", 0))
+            thid = int(req.get("take_off_hero_id", 0))
+            atts = self.save.data.setdefault("tips_attachments", [])
+            atts[:] = [a for a in atts if not (int(a.get("hero_id", 0)) == hid and int(a.get("master_tips_no", 0)) == mno)]
+            if ano > 0:
+                atts.append({"hero_id": hid, "master_tips_no": mno, "attach_tips_no": ano})
+            self.save.save()
+            replies.append((871, {"hero_id": hid, "master_tips_no": mno, "attach_tips_no": ano, "take_off_hero_id": thid}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 872:  # TipsTaskOffAttachmentReq (hero_id, master_tips_no, attach_tips_no) -> 873
+            hid = int(req.get("hero_id", 0))
+            mno = int(req.get("master_tips_no", 0))
+            ano = int(req.get("attach_tips_no", 0))
+            atts = self.save.data.setdefault("tips_attachments", [])
+            atts[:] = [a for a in atts if not (int(a.get("hero_id", 0)) == hid and int(a.get("master_tips_no", 0)) == mno)]
+            self.save.save()
+            replies.append((873, {"hero_id": hid, "master_tips_no": mno, "attach_tips_no": ano}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 29187:  # WarpathComposeReq (target_warpath_no, cost_warpath_id[]) -> 29188
+            tno = int(req.get("target_warpath_no", 2010101))
+            cids = [int(x) for x in (req.get("cost_warpath_id") or [])]
+            self.save.data["warpaths"] = [w for w in self.save.data.get("warpaths", []) if int(w.get("warpath_id", 0)) not in set(cids)]
+            wnew = {"warpath_id": self.save.alloc_uid(), "warpath_no": tno, "lv": 1, "main_attr_id": 10001, "main_up_attr_id": [], "vice_attr_id": [10002], "vice_up_attr_id": [], "is_lock": False, "hero_id": 0, "top_lib_id": 0}
+            self.save.data.setdefault("warpaths", []).append(wnew)
+            self.save.save()
+            replies.append((29188, {"warpath_info": wnew, "cost_warpath_id": cids, "strong_items": []}))
+        elif pid == 39247:  # JadeSealInscriptionInfoReq -> 39248
+            ins = (self.save.data.get("jade_seal") or {}).get("inscriptions", [])
+            replies.append((39248, {"inscription_info": ins}))
+        elif pid == 39251:  # JadeSealInscriptionInlayReq (page, seat, cost_ids[]) -> 39252
+            page = int(req.get("page", 1))
+            seat = int(req.get("seat", 1))
+            cids = [int(x) for x in (req.get("cost_ids") or [])]
+            js = self.save.data.setdefault("jade_seal", {"lv": 0, "wear_list": [], "talent_tree_infos": [], "total_cost_point": 0, "remain_pint": 0})
+            ins = js.setdefault("inscriptions", [])
+            entry = next((x for x in ins if int(x.get("page", 0)) == page and int(x.get("seat", 0)) == seat), None)
+            if entry:
+                entry["lv"] = int(entry.get("lv", 0)) + 1
+            else:
+                entry = {"page": page, "seat": seat, "lv": 1}
+                ins.append(entry)
+            self.save.save()
+            replies.append((39252, {"page": page, "seat": seat, "cost_ids": cids, "lv": entry["lv"], "seal_ribbon_data": []}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
+        elif pid == 39255:  # JadeSealInscriptionDownReq (page, seat) -> 39256
+            page = int(req.get("page", 1))
+            seat = int(req.get("seat", 1))
+            js = self.save.data.setdefault("jade_seal", {})
+            js["inscriptions"] = [x for x in (js.get("inscriptions") or []) if not (int(x.get("page", 0)) == page and int(x.get("seat", 0)) == seat)]
+            self.save.save()
+            replies.append((39256, {"page": page, "seat": seat, "lv": 0, "seal_ribbon_data": []}))
+            replies.append((5122, self.stats.build_hero_attr_login_resp(self.save.data)))
+            replies.append((1559, self.save.build_lineup_resp()))
         elif mname in ("FightTestReq", "FightSimulatorReq"):
             br = self.engine.simulate(self.save.data)
             br.pop("_summary", None)
